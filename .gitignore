@@ -31,3 +31,7 @@ publish/
 
 # Native adapter build output
 /native/build/
+
+# Vendored 7-Zip headers copied for reference only.
+# The build uses deploy\vendor\7zip\...\src\C, so this copy is not tracked.
+/native/EoingZipEngine/inc/
