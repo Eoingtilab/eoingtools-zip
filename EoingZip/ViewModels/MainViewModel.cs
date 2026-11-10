@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using EoingZip.Models;
 using EoingZip.Services;
+using Updater = NalaApps.Updater;
 
 namespace EoingZip.ViewModels;
 
@@ -207,6 +208,104 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set { _extractTarget = value; OnPropertyChanged(); }
     }
 
+    /// <summary>업데이트 확인 결과 상태.</summary>
+    private string _updateStateText = "아직 확인하지 않음";
+    public string UpdateStateText
+    {
+        get => _updateStateText;
+        set { _updateStateText = value; OnPropertyChanged(); }
+    }
+
+    private string _currentVersionText = string.Empty;
+    public string CurrentVersionText
+    {
+        get => _currentVersionText;
+        set { _currentVersionText = value; OnPropertyChanged(); }
+    }
+
+    private string _latestVersionText = string.Empty;
+    public string LatestVersionText
+    {
+        get => _latestVersionText;
+        set { _latestVersionText = value; OnPropertyChanged(); }
+    }
+
+    private string _updateMessage = string.Empty;
+    public string UpdateMessage
+    {
+        get => _updateMessage;
+        set { _updateMessage = value; OnPropertyChanged(); }
+    }
+
+    private bool _isUpdateBusy;
+    public bool IsUpdateBusy
+    {
+        get => _isUpdateBusy;
+        set { _isUpdateBusy = value; OnPropertyChanged(); }
+    }
+
+    private readonly UpdateService _updateService;
+
+    /// <summary>업데이트를 확인합니다. 오프라인이어도 압축·해제에는 영향이 없습니다.</summary>
+    public async Task CheckForUpdateAsync(CancellationToken ct)
+    {
+        IsUpdateBusy = true;
+        UpdateMessage = "업데이트를 확인하는 중...";
+        try
+        {
+            var result = await _updateService.CheckAsync(ct);
+            CurrentVersionText = result.CurrentVersionText;
+
+            if (result.Failed)
+            {
+                UpdateStateText = "확인 실패";
+                UpdateMessage = result.Reason;
+                LatestVersionText = "-";
+                return;
+            }
+
+            if (!result.Available)
+            {
+                UpdateStateText = "최신 버전";
+                LatestVersionText = result.CurrentVersionText;
+                UpdateMessage = result.Reason switch
+                {
+                    "already_current" => "설치된 버전이 최신입니다.",
+                    "manifest_older" => "게시된 버전이 현재보다 낮습니다.",
+                    "channel_mismatch" => "채널이 다릅니다.",
+                    "product_mismatch" => "다른 제품의 매니페스트입니다.",
+                    _ => "새 버전이 없습니다."
+                };
+                return;
+            }
+
+            UpdateStateText = "새 버전 있음";
+            LatestVersionText = result.Manifest?.Version ?? "-";
+            UpdateMessage = "다운로드와 검증을 진행합니다.";
+            await PrepareUpdateAsync(result.Manifest!, ct);
+        }
+        finally
+        {
+            IsUpdateBusy = false;
+        }
+    }
+
+    private async Task PrepareUpdateAsync(Updater.UpdateManifest manifest, CancellationToken ct)
+    {
+        try
+        {
+            var prepared = await _updateService.PrepareAsync(manifest, ct);
+            if (prepared.Prepared)
+            {
+                UpdateMessage = "다운로드와 검증을 완료했습니다. 파일 교체는 앱을 닫은 뒤 진행됩니다.";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateMessage = $"업데이트 준비에 실패했습니다: {ex.Message}";
+        }
+    }
+
     public MainViewModel()
     {
         _queueService = new JobQueueService(maxConcurrency: 2);
@@ -221,6 +320,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var eoingDir = Path.Combine(appData, "EoingTools", "EoingZip");
         Directory.CreateDirectory(eoingDir);
         _recentJobsPath = Path.Combine(eoingDir, "recent-jobs.json");
+
+        _updateService = new UpdateService(new System.Net.Http.HttpClient(), eoingDir);
+        CurrentVersionText = _updateService.CurrentVersion;
 
         SelectedPreset = Presets.FirstOrDefault();
         LoadRecentJobs();

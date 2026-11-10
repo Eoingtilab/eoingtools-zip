@@ -7,7 +7,7 @@
 
 [Setup]
 AppName=어잉집 (EoingZip)
-AppVersion=0.1.0
+AppVersion=0.2.0
 AppPublisher=어잉티연구소
 AppPublisherURL=https://github.com/Eoingtilab/eoingtools-zip
 DefaultDirName={localappdata}\Programs\EoingTools\EoingZip
@@ -36,23 +36,29 @@ Name: "desktopicon"; Description: "바탕화면에 바로가기 만들기"; Grou
 
 [Files]
 ; 어잉집 실행 파일 및 런타임 파일 (publish 폴더 전체)
-Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; ignoreversion 을 쓰지 않는다. 어셈블리처럼 버전 정보가 없는 파일은
+; ignoreversion 이 있으면 대상 파일이 이미 있으면 건너뛰어 구버전이 남는다.
+; 그 결과 예전 설치본이 남아 시작 시점에 오류가 나게 된다.
+Source: "publish\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 
 ; 7-Zip 엔진 (deploy\준비7z.ps1로 publish 폴더에 복사해야 함)
-Source: "publish\7z.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "publish\7z.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "publish\engine-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "publish\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "publish\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "publish\7z.exe"; DestDir: "{app}"
+Source: "publish\7z.dll"; DestDir: "{app}"
+Source: "publish\engine-manifest.json"; DestDir: "{app}"
+Source: "publish\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"
+Source: "publish\licenses\*"; DestDir: "{app}\licenses"; Flags: recursesubdirs createallsubdirs
 
-; Windows 11 기본 컨텍스트 메뉴용 COM 서버와 패키지 매니페스트
-Source: "publish\EoingZipShellExt.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\Package.appxmanifest"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\logo.png"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\logo-44.png"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\logo-71.png"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\logo-150.png"; DestDir: "{app}"; Flags: ignoreversion
-Source: "deploy\logo-310.png"; DestDir: "{app}"; Flags: ignoreversion
+; Windows 11 기본 컨텍스트 메뉴. 레거시 쉘 동사만으로는 기본 메뉴에 나타나지 않는다.
+; sparse identity 패키지(서명된 MSIX)를 등록해 패키지 식별자를 부여한다.
+; (Microsoft 문서: integrate-packaged-app-with-file-explorer, grant-identity-to-nonpackaged-apps)
+Source: "deploy\Package.appxmanifest"; DestDir: "{app}"; DestName: "AppxManifest.xml"
+Source: "output\EoingZipIdentity.msix"; DestDir: "{app}"; Flags: isreadme skipifsourcedoesntexist
+Source: "output\EoingZipIdentity.msix"; DestDir: "{app}"; DestName: "EoingZipIdentity.msix"; Flags: skipifsourcedoesntexist
+Source: "output\identity-package.json"; DestDir: "{app}"; Flags: isreadme skipifsourcedoesntexist
+Source: "deploy\logo-44.png"; DestDir: "{app}"
+Source: "deploy\logo-71.png"; DestDir: "{app}"
+Source: "deploy\logo-150.png"; DestDir: "{app}"
+Source: "deploy\logo-310.png"; DestDir: "{app}"
 
 [Registry]
 ; ------------------------------------------------------------------
@@ -84,9 +90,14 @@ Name: "{autodesktop}\어잉집"; Filename: "{app}\EoingZip.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{app}\EoingZip.exe"; Description: "어잉집 실행"; Flags: nowait postinstall skipifsilent
-; Windows 11 기본 컨텍스트 메뉴에 노출하기 위해 sparse 패키지를 등록한다.
-; (레거시 쉘 동사만으로는 Windows 11 기본 메뉴에 나타나지 않는다)
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Add-AppxPackage -Register -Path '{app}\Package.appxmanifest' -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: notcontextmenu
-; Task를 끊은 경우에만 탐색기 등록을 되돌린다. 기본 상태에서는 등록이 유지된다.
+; Windows 11 기본 컨텍스트 메뉴용 sparse identity 패키지 등록.
+; 서명 인증서가 대상 PC에서 신뢰되어야 등록된다.
+; 신뢰되지 않으면 레거시 쉘 동사 등록(더보기 메뉴)이 그대로 동작한다.
+; 등록 결과는 identity-register.log 에 남는다.
+; Inno Setup 은 문자열 안의 { } 를 상수로 해석하므로 PowerShell 코드에는 중괄호를 쓰지 않는다.
+; 등록은 기본 상태에서 항상 수행한다.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$ErrorActionPreference='Stop'; Get-AppxPackage -Name 'EoingTools.EoingZip' | Remove-AppxPackage -ErrorAction SilentlyContinue; Add-AppxPackage -Path '{app}\EoingZipIdentity.msix' -ExternalLocation '{app}' -ErrorAction SilentlyContinue; $registered = Get-AppxPackage -Name 'EoingTools.EoingZip'; $line = 'REGISTERED=' + ($registered -ne $null); $line | Out-File -FilePath '{app}\identity-register.log' -Encoding utf8"""; Flags: runhidden waituntilterminated
+; 사용자가 탐색기 연동을 끈 경우에만 등록을 되돌린다. 기본 상태에서는 등록이 유지된다.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-AppxPackage -Name 'EoingTools.EoingZip' | Remove-AppxPackage -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: notcontextmenu
 Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Classes\*\shell\EoingZip /f"; Flags: runhidden; Tasks: notcontextmenu
 Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Classes\Directory\shell\EoingZip /f"; Flags: runhidden; Tasks: notcontextmenu

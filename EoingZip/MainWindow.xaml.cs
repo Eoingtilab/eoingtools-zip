@@ -39,14 +39,42 @@ public partial class MainWindow : Window
         }
 
         // 탐색기 메뉴나 다른 경로로 파일이 전달된 경우 바로 반영한다.
-        var args = Environment.GetCommandLineArgs().Skip(1).ToList();
-        if (args.Count == 0) return;
+        var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        var input = ResolveCommandLineInput(args);
+        if (input != null)
+        {
+            await ApplyShellRequestAsync(input);
+        }
+    }
 
-        var archives = args.Where(a => System.IO.File.Exists(a)).ToList();
-        if (archives.Count == 0) return;
+    /// <summary>
+    /// 명령줄로 전달된 경로를 처리 방식으로 바꿉니다.
+    /// 압축파일은 열고, 그 밖의 파일이나 폴더는 새 압축파일로 만듭니다.
+    /// </summary>
+    internal static ShellRequest? ResolveCommandLineInput(IReadOnlyList<string> args)
+    {
+        if (args.Count == 0) return null;
 
-        var archive = archives.FirstOrDefault(IsArchiveFile) ?? archives[0];
-        await OpenArchiveAsync(archive);
+        var files = args.Where(a => !string.IsNullOrWhiteSpace(a) && System.IO.File.Exists(a)).ToList();
+        if (files.Count > 0)
+        {
+            var archive = files.FirstOrDefault(IsArchiveFile);
+            if (archive != null) return new ShellRequest("extract", new[] { archive });
+        }
+
+        var folders = args.Where(a => !string.IsNullOrWhiteSpace(a) && System.IO.Directory.Exists(a)).ToList();
+        if (folders.Count > 0)
+        {
+            return new ShellRequest("compress", folders);
+        }
+
+        // 압축파일이 아닌 일반 파일도 새 압축파일의 대상으로 삼는다.
+        if (files.Count > 0)
+        {
+            return new ShellRequest("compress", files);
+        }
+
+        return null;
     }
 
     private async Task ApplyShellRequestAsync(ShellRequest request)
@@ -58,7 +86,7 @@ public partial class MainWindow : Window
             ApplyModeAppearance();
             Vm.AddNewArchiveSources(request.Paths);
 
-            var name = System.IO.Path.GetFileNameWithoutExtension(request.Paths[0]);
+            var name = GetSourceName(request.Paths[0]);
             if (!string.IsNullOrEmpty(name))
                 Vm.NewArchiveName = name;
 
@@ -83,6 +111,18 @@ public partial class MainWindow : Window
     {
         var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
         return ext is ".zip" or ".7z" or ".rar" or ".tar" or ".gz" or ".bz2" or ".xz";
+    }
+
+    /// <summary>
+    /// 압축파일 이름의 기본값을 정합니다.
+    /// 폴더 이름은 확장자를 제거하지 않는다(점 있는 폴더 이름도 그대로 쓴다).
+    /// </summary>
+    private static string GetSourceName(string path)
+    {
+        if (System.IO.Directory.Exists(path))
+            return System.IO.Path.GetFileName(path.TrimEnd('\\', '/'));
+
+        return System.IO.Path.GetFileNameWithoutExtension(path);
     }
 
     private void ApplyModeAppearance()
@@ -232,6 +272,18 @@ public partial class MainWindow : Window
     {
         if (sender is Button button && button.CommandParameter is Guid jobId)
             Vm.CancelJob(jobId);
+    }
+
+    private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await Vm.CheckForUpdateAsync(_cts.Token);
+        }
+        catch (Exception ex)
+        {
+            Vm.UpdateMessage = $"업데이트 확인에 실패했습니다: {ex.Message}";
+        }
     }
 
     private void OnDrop(object sender, DragEventArgs e)

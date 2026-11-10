@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -222,12 +224,64 @@ std::string EscapeJson(const std::string &value) {
 }
 
 // ---- path safety ----
+// Splits a relative path into its segments.
+std::vector<std::wstring> SplitSegments(const std::wstring &path) {
+  std::vector<std::wstring> segments;
+  std::wstring current;
+  for (wchar_t ch : path) {
+    if (ch == L'/' || ch == L'\\') {
+      if (!current.empty()) segments.push_back(current);
+      current.clear();
+    } else {
+      current.push_back(ch);
+    }
+  }
+  if (!current.empty()) segments.push_back(current);
+  return segments;
+}
+
+// Rejects entries that would write outside the destination folder or that
+// Windows cannot represent safely.
 bool IsSafeRelativePath(const std::wstring &path) {
   if (path.empty()) return false;
   if (path.find(L"..") != std::wstring::npos) return false;
-  if (path.find(L":") != std::wstring::npos) return false;
-  if (path[0] == L'/' || path[0] == L'\\') return false;
+  if (path.find(L":") != std::wstring::npos) return false;   // ADS and drive letters
+  if (path[0] == L'/' || path[0] == L'\\') return false;      // absolute
+  if (path.find(L'\0') != std::wstring::npos) return false;
+
+  // Windows reserved device names, with or without an extension.
+  static const wchar_t *reserved[] = {L"CON", L"PRN", L"AUX", L"NUL",
+                                      L"COM1", L"COM2", L"COM3", L"COM4", L"COM5",
+                                      L"COM6", L"COM7", L"COM8", L"COM9",
+                                      L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5",
+                                      L"LPT6", L"LPT7", L"LPT8", L"LPT9"};
+  for (const auto &segment : SplitSegments(path)) {
+    if (segment.empty()) continue;
+    std::wstring base = segment.substr(0, segment.find(L'.'));
+    std::transform(base.begin(), base.end(), base.begin(), ::towupper);
+    for (const auto *name : reserved) {
+      if (base == name) return false;
+    }
+    // Trailing dot or space is not representable on Windows.
+    if (segment.back() == L'.' || segment.back() == L' ') return false;
+  }
   return true;
+}
+
+// Windows compares names case-insensitively, so two entries that differ only
+// by case would overwrite each other.
+bool HasCaseInsensitiveConflict(const std::vector<std::wstring> &paths) {
+  std::vector<std::wstring> lowered;
+  lowered.reserve(paths.size());
+  for (const auto &path : paths) {
+    std::wstring copy = path;
+    std::transform(copy.begin(), copy.end(), copy.begin(), ::towlower);
+    for (const auto &existing : lowered) {
+      if (existing == copy) return true;
+    }
+    lowered.push_back(copy);
+  }
+  return false;
 }
 
 void CreateParentDirs(const std::wstring &filePath) {
@@ -338,6 +392,21 @@ __declspec(dllexport) int __cdecl EoingZipExtractAll(const wchar_t *archivePath,
 
   ::CreateDirectoryW(destPath, nullptr);
 
+  // Collect the entry paths first so a case-only name conflict can be
+  // detected before anything is written.
+  std::vector<std::wstring> entryPaths;
+  for (UInt32 i = 0; i < db.NumFiles; i++) {
+    const size_t len = SzArEx_GetFileNameUtf16(&db, i, nullptr);
+    std::vector<UInt16> buffer(len);
+    if (len > 0) SzArEx_GetFileNameUtf16(&db, i, buffer.data());
+    entryPaths.push_back(Utf8ToUtf16(Utf16ToUtf8(buffer.data())));
+  }
+
+  if (HasCaseInsensitiveConflict(entryPaths)) {
+    SzArEx_Free(&db, &g_Alloc);
+    return 6;  // two entries would overwrite each other
+  }
+
   std::string json = "{\"files\":[";
   bool first = true;
   long long totalBytes = 0;
@@ -364,6 +433,13 @@ __declspec(dllexport) int __cdecl EoingZipExtractAll(const wchar_t *archivePath,
 
     CreateParentDirs(target);
 
+    // An existing file is never overwritten without an explicit decision.
+    // The caller can rename the destination folder instead.
+    if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
+      SzArEx_Free(&db, &g_Alloc);
+      return 7;  // existing file: do not overwrite
+    }
+
     UInt32 blockIndex = 0;
     unsigned char *outBuffer = nullptr;
     size_t outBufferSize = 0;
@@ -378,7 +454,7 @@ __declspec(dllexport) int __cdecl EoingZipExtractAll(const wchar_t *archivePath,
       return 4;
     }
 
-    HANDLE file = ::CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+    HANDLE file = ::CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
       DWORD written = 0;

@@ -22,6 +22,10 @@ Invoke-Step 'packaging-policy' {
     & pwsh -NoProfile -File (Join-Path $deploy 'verify-packaging-policy.ps1') -SelfTest
 }
 
+Invoke-Step 'release-gate' {
+    & pwsh -NoProfile -File (Join-Path $deploy 'verify-release-gate.ps1')
+}
+
 Invoke-Step 'engine-prepare' {
     & pwsh -NoProfile -File (Join-Path $deploy 'prepare-7z.ps1')
 }
@@ -48,6 +52,12 @@ Invoke-Step 'publish' {
 
 Invoke-Step 'engine-verify' {
     & pwsh -NoProfile -File (Join-Path $deploy 'verify-engine.ps1')
+}
+
+# The sparse identity package is built and signed before staging so the
+# installer can ship it. The installer registers it with external location.
+Invoke-Step 'identity-package' {
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $deploy 'build-identity-package.ps1')
 }
 
 Invoke-Step 'stage-package' {

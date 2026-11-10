@@ -67,6 +67,52 @@ public partial class App : Application
             }
         }
 
+        // 엔진 자체 진단 모드: 네이티브 어댑터로 실제 해제를 수행하고 결과를 출력한다.
+        var extractIndex = Array.FindIndex(e.Args, a =>
+            string.Equals(a, "--selftest-extract", StringComparison.OrdinalIgnoreCase));
+        if (extractIndex >= 0 && e.Args.Length > extractIndex + 2)
+        {
+            var report = EngineSelfTest.RunExtract(e.Args[extractIndex + 1], e.Args[extractIndex + 2]);
+            var reportPath = SelfTest.WriteReport(report, "eoingzip-extract-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("EXTRACT_SELFTEST_REPORT=" + reportPath);
+            Shutdown(report.Contains("RESULT=PASS", StringComparison.Ordinal) ? 0 : 1);
+            return;
+        }
+
+        // 창 로드 진단 모드: MainWindow를 실제로 만들어 리소스를 확인한다.
+        if (e.Args.Any(a => string.Equals(a, "--selftest-window", StringComparison.OrdinalIgnoreCase)))
+        {
+            var report = SelfTest.RunWindowCheck();
+            var reportPath = SelfTest.WriteReport(report, "eoingzip-window-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("WINDOW_SELFTEST_REPORT=" + reportPath);
+            Shutdown(report.Contains("RESULT=PASS", StringComparison.Ordinal) ? 0 : 1);
+            return;
+        }
+
+        // 입력 경로 진단 모드: 탐색기 메뉴가 넘긴 경로가 올바른 작업으로 바뀌는지 확인한다.
+        if (e.Args.Any(a => string.Equals(a, "--selftest-inputs", StringComparison.OrdinalIgnoreCase)))
+        {
+            var report = SelfTest.RunInputCheck();
+            var reportPath = SelfTest.WriteReport(report, "eoingzip-input-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("INPUT_SELFTEST_REPORT=" + reportPath);
+            Shutdown(report.Contains("RESULT=PASS", StringComparison.Ordinal) ? 0 : 1);
+            return;
+        }
+
+        // 트리 진단 모드: 실제로 창을 띄워 보고 리소스가 비는 요소를 찾는다.
+        if (e.Args.Any(a => string.Equals(a, "--selftest-tree", StringComparison.OrdinalIgnoreCase)))
+        {
+            var report = SelfTest.RunTreeCheck();
+            var reportPath = SelfTest.WriteReport(report, "eoingzip-tree-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("TREE_SELFTEST_REPORT=" + reportPath);
+            Shutdown(report.Contains("RESULT=PASS", StringComparison.Ordinal) ? 0 : 1);
+            return;
+        }
+
         // 자체 진단 모드: 창을 띄우지 않고 공통 테마와 핵심 경로를 검증한다.
         if (e.Args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase)))
         {
@@ -110,8 +156,28 @@ public partial class App : Application
         DispatcherUnhandledException += (s, ex) =>
         {
             ex.Handled = true;
+
+            // 진단 정보를 남겨야 같은 오류를 다시 고칠 수 있다.
+            var detail = ex.Exception.ToString();
+            try
+            {
+                System.IO.Directory.CreateDirectory(
+                    System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "EoingTools", "EoingZip"));
+                System.IO.File.AppendAllText(
+                    System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "EoingTools", "EoingZip", "error.log"),
+                    DateTime.Now.ToString("s") + Environment.NewLine + detail + Environment.NewLine);
+            }
+            catch
+            {
+                // 로그 기록 실패는 무시
+            }
+
             MessageBox.Show(
-                $"예기치 않은 오류가 발생했습니다.\n\n{ex.Exception.Message}",
+                $"예기치 않은 오류가 발생했습니다.\n\n{ex.Exception.Message}\n\n{ex.Exception.GetType().FullName}",
                 "어잉집 오류",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);

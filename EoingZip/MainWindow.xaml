@@ -12,36 +12,6 @@
     <Window.DataContext>
         <vm:MainViewModel />
     </Window.DataContext>
-    <Window.Resources>
-        <Style x:Key="ModeButton" TargetType="Button">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="16,9" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{StaticResource NalaApps.Brush.TextMuted}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#EEF3FA" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#EEF3FA" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
     <Grid Style="{StaticResource NalaApps.AppRoot}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -146,7 +116,7 @@
 
                         <!-- 해제 실행 -->
                         <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                            <TextBlock Text="풀到哪里" Style="{StaticResource NalaFieldLabel}" />
+                            <TextBlock Text="풀到哪里" Style="{StaticResource EoingZip.FieldLabel}" />
                             <ComboBox x:Name="ExtractTargetBox" MinHeight="34" Margin="0,0,0,10"
                                       SelectedValue="{Binding ExtractTarget}" SelectedValuePath="Tag">
                                 <ComboBoxItem Content="스마트 풀기" Tag="Smart" />
@@ -205,7 +175,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="압축파일 이름" Style="{StaticResource NalaFieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="0" Text="압축파일 이름" Style="{StaticResource EoingZip.FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                 <TextBox Grid.Column="1" Text="{Binding NewArchiveName}" MinHeight="34" Padding="9,4"
                                          BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
                                          Background="{StaticResource NalaApps.Brush.Surface}" />
@@ -215,7 +185,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="형식" Style="{StaticResource NalaFieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="0" Text="형식" Style="{StaticResource EoingZip.FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                 <ComboBox Grid.Column="1" x:Name="FormatBox" MinHeight="34"
                                           SelectedValue="{Binding NewArchiveFormat}" SelectedValuePath="Tag">
                                     <ComboBoxItem Content="ZIP (.zip)" Tag="Zip" />
@@ -233,7 +203,7 @@
             <StackPanel Grid.Column="1" Margin="18,0,0,0">
 
                 <!-- 대상 위치 -->
-                <TextBlock Text="저장 위치" Style="{StaticResource NalaFieldLabel}" />
+                <TextBlock Text="저장 위치" Style="{StaticResource EoingZip.FieldLabel}" />
                 <DockPanel Margin="0,0,0,12">
                     <Button Content="변경" DockPanel.Dock="Right" AutomationProperties.Name="저장 위치 변경"
                             Style="{StaticResource NalaApps.SecondaryButton}" MinWidth="64" Margin="8,0,0,0"
@@ -245,7 +215,7 @@
                 <Border Height="1" Background="{StaticResource NalaApps.Brush.Border}" Margin="0,0,0,12" />
 
                 <!-- 암호 -->
-                <TextBlock Text="암호" Style="{StaticResource NalaFieldLabel}" />
+                <TextBlock Text="암호" Style="{StaticResource EoingZip.FieldLabel}" />
                 <PasswordBox x:Name="PasswordBox" PasswordChanged="OnPasswordChanged" MinHeight="34"
                              Padding="9,4" Margin="0,0,0,6"
                              BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
@@ -258,7 +228,7 @@
 
                 <!-- 작업 대기열 -->
                 <TextBlock Text="작업 대기열" Style="{StaticResource NalaApps.SectionTitle}" Margin="0,0,0,8" />
-                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding Jobs}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -286,6 +256,27 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+
+                <Border Height="1" Background="{StaticResource NalaApps.Brush.Border}" Margin="0,12" />
+
+                <!-- 업데이트 -->
+                <TextBlock Text="업데이트" Style="{StaticResource NalaApps.SectionTitle}" Margin="0,0,0,8" />
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock FontSize="11" Foreground="{StaticResource NalaApps.Brush.Text}">
+                                <Run Text="현재 " /><Run Text="{Binding CurrentVersionText, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding UpdateStateText, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding UpdateMessage}" FontSize="10" Foreground="{StaticResource NalaApps.Brush.TextMuted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="확인" Style="{StaticResource NalaApps.SecondaryButton}"
+                                MinWidth="62" MinHeight="30" Padding="8,2" FontSize="11" Click="OnCheckUpdateClick" />
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </Grid>
 

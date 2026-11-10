@@ -52,4 +52,14 @@ foreach ($file in Get-ChildItem -LiteralPath $publishSource -Recurse -File) {
     Copy-Item -LiteralPath $file.FullName -Destination $target -Force
 }
 
+# The identity package is built before staging, so the installer can ship it.
+# The installer script resolves "output\..." against the stage root.
+$outputStage = Join-Path $StageRoot 'output'
+[IO.Directory]::CreateDirectory($outputStage) | Out-Null
+foreach ($name in @('EoingZipIdentity.msix', 'identity-package.json')) {
+    $source = Join-Path (Join-Path $ProjectRoot 'deploy\output') $name
+    if (-not (Test-Path -LiteralPath $source)) { throw "Missing staged file: $name" }
+    Copy-Item -LiteralPath $source -Destination $outputStage -Force
+}
+
 Write-Output "STAGE_READY=$StageRoot"

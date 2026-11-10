@@ -105,6 +105,29 @@ internal static class EngineSelfTest
         return string.Join("\n", lines);
     }
 
+    /// <summary>
+    /// 실제 해제를 수행하고 결과를 요약합니다. 경로 탈출·기존 파일 보호 검증에 사용합니다.
+    /// </summary>
+    public static string RunExtract(string archivePath, string destinationFolder)
+    {
+        var lines = new List<string>();
+
+        try
+        {
+            var ok = NativeEngine.ExtractAll(archivePath, destinationFolder, out var error);
+            lines.Add("EXTRACT_OK=" + ok);
+            lines.Add("EXTRACT_ERROR=" + error);
+            lines.Add("RESULT=" + (ok ? "PASS" : "FAIL"));
+        }
+        catch (Exception ex)
+        {
+            lines.Add("EXCEPTION=" + ex.GetType().Name + ": " + ex.Message);
+            lines.Add("RESULT=ERROR");
+        }
+
+        return string.Join("\n", lines);
+    }
+
     private static bool HashEquals(string a, string b)
     {
         using var sha = SHA256.Create();

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  어잉집(EoingZip) 애플리케이션 매니페스트.
+
+  sparse identity 패키지가 부여한 패키지 식별자를 런타임에 받으려면
+  msix 요소의 값이 AppxManifest.xml의 Identity 와 정확히 같아야 한다.
+  (Microsoft 문서: grant-identity-to-nonpackaged-apps
+   - "Add identity metadata to your desktop application manifests")
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="0.2.0.0" name="EoingTools.EoingZip" />
+
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=EoingtiLab, O=Eoingti Lab Inc., C=KR"
+        packageName="EoingTools.EoingZip"
+        applicationId="EoingZip" />
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>
