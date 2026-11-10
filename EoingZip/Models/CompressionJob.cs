@@ -18,6 +18,7 @@ public class CompressionJob
     public bool ReusePasswordForBundle { get; set; } // 이번 묶음에 같은 암호 적용
     public long TotalBytes { get; set; }
     public long ProcessedBytes { get; set; }
+    public double Percentage => TotalBytes > 0 ? (double)ProcessedBytes / TotalBytes * 100 : 0;
     public TimeSpan? EstimatedRemaining { get; set; }
     public string? ErrorMessage { get; set; }
     public string? ErrorActionHint { get; set; } // "다시 입력", "위치 변경" 등

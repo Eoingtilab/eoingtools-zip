@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Windows;
+using EoingZip.Services;
 
 namespace EoingZip;
 
@@ -13,10 +15,44 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // 처리되지 않은 예외 로그 (파일로만 저장, 외부로 전송하지 않음)
+        // 자체 진단 모드: 창을 띄우지 않고 공통 테마와 핵심 경로를 검증한다.
+        if (e.Args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase)))
+        {
+            var report = SelfTest.RunThemeCheck();
+            var path = SelfTest.WriteReport(report, "eoingzip-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("SELFTEST_REPORT=" + path);
+            Shutdown(0);
+            return;
+        }
+
+        // 엔진 자체 진단 모드: 7z.dll 직접 호출이 실제로 동작하는지 확인한다.
+        if (e.Args.Any(a => string.Equals(a, "--selftest-engine", StringComparison.OrdinalIgnoreCase)))
+        {
+            var work = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "eoingzip-engine-selftest");
+            var report = EngineSelfTest.Run(work);
+            var path = SelfTest.WriteReport(report, "eoingzip-engine-selftest.txt");
+            Console.WriteLine(report);
+            Console.WriteLine("ENGINE_SELFTEST_REPORT=" + path);
+            Shutdown(0);
+            return;
+        }
+
+        // 처리되지 않은 예외 (파일로만 기록, 외부 전송 없음)
         AppDomain.CurrentDomain.UnhandledException += (s, ex) =>
         {
-            // TODO: 로컬 로그 파일 저장
+            try
+            {
+                System.IO.File.AppendAllText(
+                    System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "EoingTools", "EoingZip", "error.log"),
+                    DateTime.Now.ToString("s") + " " + ex.ExceptionObject + Environment.NewLine);
+            }
+            catch
+            {
+                // 로그 기록 실패는 무시
+            }
         };
 
         DispatcherUnhandledException += (s, ex) =>
@@ -28,5 +64,10 @@ public partial class App : Application
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         };
+
+        // 시작 화면
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
     }
 }

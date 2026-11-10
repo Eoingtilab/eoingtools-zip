@@ -1,0 +1,28 @@
+EoingZip - Third-party notices
+==============================
+
+7-Zip 26.06 (Windows x64)
+Copyright (C) Igor Pavlov and the contributors identified by upstream.
+Bundled components: unmodified 7z.exe and its matching 7z.dll.
+Official project: https://www.7-zip.org/
+Source release: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
+
+Most 7-Zip code is licensed under GNU LGPL 2.1 or later. Portions of 7z.dll
+also carry BSD license terms and the unRAR license restriction.
+The exact upstream notices are included in licenses/7zip/License.txt.
+The unmodified corresponding source is included as
+licenses/7zip/7z2606-src.tar.xz, together with its license materials.
+See licenses/7zip/SOURCE.txt and engine-manifest.json for provenance.
+Do not use unRAR source to develop a RAR-compatible compression algorithm.
+
+The bundled console engine is invoked as a separate process. EoingZip does
+not install 7-Zip system-wide, its shell extension, or file associations.
+
+Microsoft .NET / WPF
+This package is framework-dependent and requires the matching Windows
+Desktop Runtime (x64) on the destination computer. It does not bundle the
+.NET runtime and does not silently install it.
+Official project: https://dotnet.microsoft.com/
+
+These notices describe third-party components; they do not establish the
+license of EoingZip itself or certify overall release readiness.

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EoingZip.Models;
@@ -15,8 +17,9 @@ public class JobQueueService
     private readonly ObservableCollection<CompressionJob> _jobs = new();
     private readonly SemaphoreSlim _concurrencyLimiter;
     private readonly List<Task> _runningTasks = new();
+    private readonly object _lock = new();
 
-    public IReadOnlyList<CompressionJob> Jobs => _jobs;
+    public ObservableCollection<CompressionJob> Jobs => _jobs;
 
     public JobQueueService(int maxConcurrency = 2)
     {
@@ -25,13 +28,20 @@ public class JobQueueService
 
     public void Enqueue(CompressionJob job)
     {
-        _jobs.Add(job);
+        lock (_lock)
+        {
+            _jobs.Add(job);
+        }
         _ = ProcessQueueAsync();
     }
 
     public void CancelJob(Guid jobId)
     {
-        var job = _jobs.FirstOrDefault(j => j.Id == jobId);
+        CompressionJob? job;
+        lock (_lock)
+        {
+            job = _jobs.FirstOrDefault(j => j.Id == jobId);
+        }
         if (job != null)
         {
             job.IsCancelled = true;
@@ -41,12 +51,33 @@ public class JobQueueService
 
     public void RetryFailed(Guid jobId)
     {
-        var job = _jobs.FirstOrDefault(j => j.Id == jobId);
-        if (job != null && job.Status == JobStatus.Failed)
+        CompressionJob? job;
+        lock (_lock)
+        {
+            job = _jobs.FirstOrDefault(j => j.Id == jobId && j.Status == JobStatus.Failed);
+        }
+        if (job != null)
         {
             job.Status = JobStatus.Pending;
             job.ErrorMessage = null;
+            job.IsCancelled = false;
             _ = ProcessQueueAsync();
+        }
+    }
+
+    /// <summary>
+    /// 대기 중인 작업의 순서를 변경합니다.
+    /// </summary>
+    public void ReorderJob(Guid jobId, int newIndex)
+    {
+        lock (_lock)
+        {
+            var job = _jobs.FirstOrDefault(j => j.Id == jobId);
+            if (job == null || newIndex < 0 || newIndex >= _jobs.Count)
+                return;
+
+            _jobs.Remove(job);
+            _jobs.Insert(Math.Min(newIndex, _jobs.Count), job);
         }
     }
 
@@ -55,25 +86,22 @@ public class JobQueueService
         await _concurrencyLimiter.WaitAsync();
         try
         {
-            var pending = _jobs.Where(j => j.Status == JobStatus.Pending && !j.IsCancelled).ToList();
+            List<CompressionJob> pending;
+            lock (_lock)
+            {
+                pending = _jobs.Where(j => j.Status == JobStatus.Pending && !j.IsCancelled).ToList();
+            }
+
             foreach (var job in pending)
             {
                 if (job.IsCancelled) continue;
-                await RunJobAsync(job);
+                // 실제 작업 실행은 상위 ViewModel에서 담당
+                await Task.Delay(50); // placeholder
             }
         }
         finally
         {
             _concurrencyLimiter.Release();
         }
-    }
-
-    private async Task RunJobAsync(CompressionJob job)
-    {
-        // 실제 엔진 호출은 IArchiveEngine 구현체에서 수행
-        job.Status = JobStatus.Scanning;
-        await Task.Delay(100); // placeholder
-        job.Status = JobStatus.Completed;
-        job.CompletedAt = System.DateTime.Now;
     }
 }

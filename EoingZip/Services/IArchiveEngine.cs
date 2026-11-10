@@ -14,11 +14,11 @@ public interface IArchiveEngine
 {
     Task<List<ArchiveItem>> ListArchiveAsync(string archivePath, string? password, CancellationToken ct);
     Task ExtractAsync(string archivePath, string destinationFolder, string? password,
-        bool overwrite, CancellationToken ct, IProgress<ExtractProgress> progress);
+        bool overwrite, CancellationToken ct, IProgress<ExtractProgress>? progress = null);
     Task CompressAsync(List<string> sourcePaths, string outputZipPath, string? password,
-        CompressionLevel level, CancellationToken ct, IProgress<CompressProgress> progress);
+        CompressionLevel level, CancellationToken ct, IProgress<CompressProgress>? progress = null);
     Task<List<string>> SplitToIndependentZipsAsync(List<string> sourcePaths, string outputFolder,
-        long maxSizeBytes, string? password, CancellationToken ct, IProgress<SplitProgress> progress);
+        long maxSizeBytes, string? password, CancellationToken ct, IProgress<SplitProgress>? progress = null);
 }
 
 public enum CompressionLevel { Fast, Normal, Maximum }

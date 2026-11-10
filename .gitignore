@@ -23,3 +23,11 @@ Thumbs.db
 # Build outputs
 out/
 publish/
+
+# Packaging caches and binaries
+/deploy/.cache/
+/deploy/vendor/
+/deploy/output/
+
+# Native adapter build output
+/native/build/

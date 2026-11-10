@@ -1,14 +1,12 @@
 <Application x:Class="EoingZip.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:EoingZip"
-             StartupUri="MainWindow.xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <ResourceDictionary>
-            <SolidColorBrush x:Key="PrimaryBrush" Color="#2563EB" />
-            <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextBrush" Color="#1F2937" />
-            <SolidColorBrush x:Key="MutedBrush" Color="#6B7280" />
+            <ResourceDictionary.MergedDictionaries>
+                <!-- 어잉툴즈 공통 디자인 시스템 (NalaApps.Wpf). 복사·fork 하지 않고 그대로 소비한다. -->
+                <ResourceDictionary Source="pack://application:,,,/NalaApps.Wpf;component/Themes/NalaApps.All.xaml" />
+            </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
