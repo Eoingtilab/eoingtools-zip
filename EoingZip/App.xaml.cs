@@ -11,9 +11,61 @@ namespace EoingZip;
 /// </summary>
 public partial class App : Application
 {
+    private ShellRequest? _pendingShellRequest;
+
+    /// <summary>탐색기 컨텍스트 메뉴가 전달한 요청. 창이 열리면 적용한다.</summary>
+    public ShellRequest? PendingShellRequest => _pendingShellRequest;
+
+    private static string? ExtractRequestPath(string argument)
+    {
+        const string marker = "--shell-request";
+        var index = argument.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return null;
+
+        var rest = argument.Substring(index + marker.Length).Trim().Trim('"');
+        return string.IsNullOrEmpty(rest) ? null : rest;
+    }
+
+    private static ShellRequest? ReadShellRequest(string? requestPath)
+    {
+        if (string.IsNullOrEmpty(requestPath) || !System.IO.File.Exists(requestPath))
+            return null;
+
+        try
+        {
+            var lines = System.IO.File.ReadAllLines(requestPath);
+            if (lines.Length == 0) return null;
+
+            var mode = lines[0].Trim();
+            var paths = lines.Skip(1).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).ToList();
+            if (paths.Count == 0) return null;
+
+            return new ShellRequest(mode, paths);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            try { System.IO.File.Delete(requestPath); } catch { /* 무시 */ }
+        }
+    }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // 탐색기 컨텍스트 메뉴에서 전달된 요청 처리
+        var shellRequest = e.Args.FirstOrDefault(a => a.StartsWith("--shell-request", StringComparison.OrdinalIgnoreCase));
+        if (shellRequest != null)
+        {
+            var requestPath = ExtractRequestPath(shellRequest);
+            var request = ReadShellRequest(requestPath);
+            if (request != null)
+            {
+                _pendingShellRequest = request;
+            }
+        }
 
         // 자체 진단 모드: 창을 띄우지 않고 공통 테마와 핵심 경로를 검증한다.
         if (e.Args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase)))

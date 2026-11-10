@@ -24,7 +24,9 @@ function Test-InstallerPolicy([string]$Text) {
 				'Software\Classes\*\shell\EoingZip',
 				'Software\Classes\*\shell\EoingZip\command',
 				'Software\Classes\Directory\shell\EoingZip',
-				'Software\Classes\Directory\shell\EoingZip\command'
+				'Software\Classes\Directory\shell\EoingZip\command',
+				# The install path the shell extension reads to find the app.
+				'Software\EoingTools\EoingZip'
 			)
 			$isOwned = $false
 			if ($line -match 'Subkey:\s*"([^"]+)"') {

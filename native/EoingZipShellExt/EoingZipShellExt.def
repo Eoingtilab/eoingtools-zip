@@ -1,0 +1,4 @@
+LIBRARY EoingZipShellExt
+EXPORTS
+    DllGetClassObject=EoingZipGetClassObject PRIVATE
+    DllCanUnloadNow=EoingZipCanUnloadNow PRIVATE

@@ -7,6 +7,13 @@ public class ArchiveItem
 {
     public string Name { get; set; } = string.Empty;
     public string FullPath { get; set; } = string.Empty;
+
+    /// <summary>화면 표시용 경로. FullPath와 동일하며, 내부 경로 검사에 쓰입니다.</summary>
+    public string Path
+    {
+        get => FullPath;
+        set => FullPath = value;
+    }
     public long CompressedSize { get; set; }
     public long UncompressedSize { get; set; }
     public DateTime ModifiedTime { get; set; }

@@ -32,6 +32,15 @@
 		<Content Include="..\deploy\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 	</ItemGroup>
 
+	<!-- Windows 11 기본 컨텍스트 메뉴용 COM 서버 -->
+	<ItemGroup Condition="Exists('..\native\EoingZipShellExt\bin\x64\Release\EoingZipShellExt.dll')">
+		<Content Include="..\native\EoingZipShellExt\bin\x64\Release\EoingZipShellExt.dll">
+			<Link>EoingZipShellExt.dll</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+	</ItemGroup>
+
 	<Target Name="RequireBundledSevenZipForPublish" BeforeTargets="PrepareForPublish">
 		<Error Condition="!Exists('..\deploy\vendor\7zip\26.06\x64\7z.exe') Or !Exists('..\deploy\vendor\7zip\26.06\x64\7z.dll')" Text="Run the reviewed deploy/준비7z.ps1 before publishing. Both matching engine files are required." />
 		<Error Condition="!Exists('..\deploy\vendor\7zip\26.06\x64\licenses\7zip\License.txt') Or !Exists('..\deploy\vendor\7zip\26.06\x64\licenses\7zip\7z2606-src.tar.xz')" Text="The matching 7-Zip license and corresponding source archive are required." />

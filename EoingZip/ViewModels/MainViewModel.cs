@@ -16,6 +16,19 @@ using EoingZip.Services;
 
 namespace EoingZip.ViewModels;
 
+/// <summary>
+/// 앱의 두 가지主要 작업 모드.
+/// 반디집처럼 화면에서 지금 무엇을 하는지 명확하게 보여준다.
+/// </summary>
+public enum WorkMode
+{
+    /// <summary>압축파일을 열고 내용을 확인한 뒤 해제한다.</summary>
+    OpenArchive,
+
+    /// <summary>새 압축파일을 만든다.</summary>
+    CreateArchive
+}
+
 public class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly JobQueueService _queueService;
@@ -27,7 +40,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private readonly SmartExtractPlanner _smartPlanner;
 
     private readonly Dictionary<Guid, CancellationTokenSource> _jobCancellation = new();
-    private readonly Dictionary<Guid, string?> _jobPasswordBinding = new();
     private readonly string _recentJobsPath;
 
     private bool _disposed;
@@ -36,7 +48,74 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public List<CompressionPreset> Presets => _presetService.Presets;
 
-    private string _statusText = "파일을 넣어주세요.";
+    private WorkMode _mode = WorkMode.OpenArchive;
+    public WorkMode Mode
+    {
+        get => _mode;
+        set
+        {
+            if (_mode == value) return;
+            _mode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsOpenMode));
+            OnPropertyChanged(nameof(IsCreateMode));
+            OnPropertyChanged(nameof(ModeTitle));
+            OnPropertyChanged(nameof(ModeDescription));
+        }
+    }
+
+    public bool IsOpenMode => Mode == WorkMode.OpenArchive;
+    public bool IsCreateMode => Mode == WorkMode.CreateArchive;
+
+    public string ModeTitle => IsOpenMode ? "압축파일 열기" : "새로 압축하기";
+    public string ModeDescription => IsOpenMode
+        ? "압축파일을 열어 내용을 확인하고, 원하는 항목만 풀어냅니다."
+        : "파일과 폴더를 골라 하나의 압축파일로 만듭니다.";
+
+    /// <summary>열어 본 압축파일의 내부 항목 목록.</summary>
+    public ObservableCollection<ArchiveItem> CurrentEntries { get; } = new();
+
+    /// <summary>새로 압축할 대상 목록.</summary>
+    public ObservableCollection<string> NewArchiveSources { get; } = new();
+
+    /// <summary>현재 열린 압축파일 경로.</summary>
+    private string? _currentArchivePath;
+    public string? CurrentArchivePath
+    {
+        get => _currentArchivePath;
+        set { _currentArchivePath = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>현재 압축파일 내부의 탐색 위치(폴더 경로).</summary>
+    private string _currentFolder = string.Empty;
+    public string CurrentFolder
+    {
+        get => _currentFolder;
+        set { _currentFolder = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>압축파일 내부 항목 검색어.</summary>
+    private string _entryFilter = string.Empty;
+    public string EntryFilter
+    {
+        get => _entryFilter;
+        set { _entryFilter = value; OnPropertyChanged(); OnPropertyChanged(nameof(VisibleEntries)); }
+    }
+
+    /// <summary>검색어를 반영한 표시 대상 항목.</summary>
+    public IEnumerable<ArchiveItem> VisibleEntries
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(EntryFilter))
+                return CurrentEntries;
+
+            return CurrentEntries.Where(e =>
+                e.Path.Contains(EntryFilter, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private string _statusText = "압축파일을 열거나 새로 만들 대상을 추가하세요.";
     public string StatusText
     {
         get => _statusText;
@@ -88,15 +167,55 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set { _destinationFolder = value; OnPropertyChanged(); }
     }
 
+    /// <summary>새 압축파일 이름(확장자 제외).</summary>
+    private string _newArchiveName = "새 압축파일";
+    public string NewArchiveName
+    {
+        get => _newArchiveName;
+        set { _newArchiveName = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>새 압축파일 형식.</summary>
+    private ArchiveFormat _newArchiveFormat = ArchiveFormat.Zip;
+    public ArchiveFormat NewArchiveFormat
+    {
+        get => _newArchiveFormat;
+        set { _newArchiveFormat = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>압축 수준.</summary>
+    private CompressionLevel _compressionLevel = CompressionLevel.Normal;
+    public CompressionLevel CompressionLevel
+    {
+        get => _compressionLevel;
+        set { _compressionLevel = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>분할 상한(바이트). 0이면 분할하지 않는다.</summary>
+    private long _splitSizeLimit;
+    public long SplitSizeLimit
+    {
+        get => _splitSizeLimit;
+        set { _splitSizeLimit = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>해제 목적지 정책.</summary>
+    private ExtractTarget _extractTarget = ExtractTarget.Smart;
+    public ExtractTarget ExtractTarget
+    {
+        get => _extractTarget;
+        set { _extractTarget = value; OnPropertyChanged(); }
+    }
+
     public MainViewModel()
     {
         _queueService = new JobQueueService(maxConcurrency: 2);
         _storageService = new StorageService();
         _encodingService = new NameEncodingService();
         _presetService = new PresetService();
+        _archiveEngine = new ArchiveEngine();
         _passwordService = new PasswordService();
         _smartPlanner = new SmartExtractPlanner();
-        _archiveEngine = new ArchiveEngine();
 
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var eoingDir = Path.Combine(appData, "EoingTools", "EoingZip");
@@ -104,37 +223,154 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         _recentJobsPath = Path.Combine(eoingDir, "recent-jobs.json");
 
         SelectedPreset = Presets.FirstOrDefault();
-
         LoadRecentJobs();
 
-        if (!_archiveEngine.IsEngineAvailable)
+        StatusText = _archiveEngine.IsEngineAvailable
+            ? "압축파일을 열거나 새로 만들 대상을 추가하세요."
+            : "압축 엔진(네이티브 어댑터)을 찾을 수 없습니다. 배포 가이드를 확인하세요.";
+    }
+
+    // ------------------------------------------------------------------
+    // 압축파일 열기
+    // ------------------------------------------------------------------
+
+    /// <summary>압축파일을 열어 내부 항목을 표시합니다.</summary>
+    public async Task OpenArchiveAsync(string archivePath, CancellationToken ct)
+    {
+        CurrentArchivePath = archivePath;
+        CurrentFolder = string.Empty;
+        EntryFilter = string.Empty;
+        CurrentEntries.Clear();
+
+        try
         {
-            StatusText = "압축 엔진(네이티브 어댑터)을 찾을 수 없습니다. 배포 가이드를 확인하세요.";
+            var items = await _archiveEngine.ListArchiveAsync(archivePath, Password, ct);
+
+            foreach (var item in items)
+            {
+                var candidate = _encodingService.Analyze(item.Name ?? string.Empty, Encoding.UTF8.GetBytes(item.Name ?? string.Empty));
+                item.NameNeedsReview = candidate.NeedsReview;
+                item.SuggestedName = candidate.SuggestedName;
+                CurrentEntries.Add(item);
+            }
+
+            StatusText = $"{CurrentEntries.Count}개 항목을 불러왔습니다.";
         }
-        else
+        catch (UnauthorizedAccessException)
         {
-            StatusText = "파일을 넣어주세요.";
+            StatusText = "암호가 올바르지 않습니다. 암호를 다시 입력해 주세요.";
+            throw;
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"압축파일을 열지 못했습니다: {ex.Message}";
+            throw;
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(VisibleEntries));
         }
     }
 
-    public void AddFiles(List<string> filePaths)
+    /// <summary>현재 폴더 기준의 표시 항목을 다시 계산합니다.</summary>
+    public void RefreshVisibleEntries()
     {
-        foreach (var path in filePaths)
+        OnPropertyChanged(nameof(VisibleEntries));
+    }
+
+    // ------------------------------------------------------------------
+    // 새로 압축하기
+    // ------------------------------------------------------------------
+
+    public void AddNewArchiveSources(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
         {
-            var isDirectory = Directory.Exists(path);
-            var isArchive = !isDirectory && IsArchiveFile(path);
-            var job = new CompressionJob
-            {
-                Name = Path.GetFileName(path),
-                Type = isDirectory ? JobType.Compress : (isArchive ? JobType.Extract : JobType.Compress),
-                SourcePaths = new List<string> { path },
-                DestinationPath = DestinationFolder ?? string.Empty,
-                Password = Password,
-                ReusePasswordForBundle = ReusePasswordForBundle
-            };
-            _queueService.Enqueue(job);
+            if (NewArchiveSources.Contains(path)) continue;
+            NewArchiveSources.Add(path);
         }
-        StatusText = $"{filePaths.Count}개 작업이 대기열에 추가되었습니다.";
+        StatusText = $"{NewArchiveSources.Count}개 항목으로 새 압축파일을 만듭니다.";
+    }
+
+    public void RemoveNewArchiveSource(string path)
+    {
+        NewArchiveSources.Remove(path);
+        StatusText = $"{NewArchiveSources.Count}개 항목으로 새 압축파일을 만듭니다.";
+    }
+
+    // ------------------------------------------------------------------
+    // 실행
+    // ------------------------------------------------------------------
+
+    public async Task ExecuteOpenArchiveAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath))
+        {
+            StatusText = "열어 볼 압축파일을 먼저 선택하세요.";
+            return;
+        }
+
+        var destination = ResolveExtractDestination();
+        var job = new CompressionJob
+        {
+            Name = Path.GetFileName(CurrentArchivePath),
+            Type = JobType.Extract,
+            SourcePaths = new List<string> { CurrentArchivePath },
+            DestinationPath = destination,
+            Password = Password,
+            ReusePasswordForBundle = ReusePasswordForBundle
+        };
+
+        _queueService.Enqueue(job);
+        await ExecuteJobAsync(job, ct);
+    }
+
+    private string ResolveExtractDestination()
+    {
+        if (!string.IsNullOrEmpty(DestinationFolder))
+            return DestinationFolder!;
+
+        // 기본은 압축파일과 같은 폴더
+        var archiveFolder = Path.GetDirectoryName(CurrentArchivePath ?? string.Empty) ?? string.Empty;
+
+        return ExtractTarget switch
+        {
+            ExtractTarget.Smart => archiveFolder,
+            ExtractTarget.Here => archiveFolder,
+            ExtractTarget.FolderNamed => Path.Combine(archiveFolder,
+                Path.GetFileNameWithoutExtension(CurrentArchivePath ?? "archive")),
+            _ => archiveFolder
+        };
+    }
+
+    public async Task ExecuteCreateArchiveAsync(CancellationToken ct)
+    {
+        if (NewArchiveSources.Count == 0)
+        {
+            StatusText = "압축할 파일을 먼저 추가하세요.";
+            return;
+        }
+
+        var folder = string.IsNullOrEmpty(DestinationFolder)
+            ? Path.GetDirectoryName(NewArchiveSources[0]) ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
+            : DestinationFolder!;
+
+        var extension = NewArchiveFormat == ArchiveFormat.SevenZip ? "7z" : "zip";
+        var safeName = string.IsNullOrWhiteSpace(NewArchiveName) ? "새 압축파일" : NewArchiveName.Trim();
+        var outputPath = Path.Combine(folder, $"{safeName}.{extension}");
+
+        var job = new CompressionJob
+        {
+            Name = $"{safeName}.{extension}",
+            Type = JobType.Compress,
+            SourcePaths = NewArchiveSources.ToList(),
+            DestinationPath = outputPath,
+            Password = Password,
+            ReusePasswordForBundle = ReusePasswordForBundle
+        };
+
+        _queueService.Enqueue(job);
+        await ExecuteJobAsync(job, ct);
     }
 
     public async Task ExecuteJobAsync(CompressionJob job, CancellationToken ct)
@@ -150,7 +386,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             job.Status = JobStatus.Scanning;
             IsBusy = true;
 
-            // EZ-C02: 대상 드라이브 공간 확인
             if (!string.IsNullOrEmpty(job.DestinationPath))
             {
                 var free = _storageService.GetFreeSpace(job.DestinationPath);
@@ -182,7 +417,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             job.CompletedAt = DateTime.Now;
             job.OutputFolder = job.OutputFolder ?? string.Empty;
             SaveRecentJobs();
-            StatusText = "작업이 완료되었습니다.";
+            StatusText = $"{job.Name} 작업을 완료했습니다.";
         }
         catch (OperationCanceledException)
         {
@@ -224,11 +459,14 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             if (_jobCancellation.ContainsKey(job.Id))
                 _jobCancellation.Remove(job.Id);
 
-            // EZ-C05: 작업 완료 후 암호 바인딩 해제 (메모리에서 즉시 제거)
-            if (_jobPasswordBinding.ContainsKey(job.Id))
-                _jobPasswordBinding.Remove(job.Id);
+            if (_jobPasswordBinding.Remove(job.Id))
+            {
+                // 작업이 끝나면 암호 참조를 끊는다.
+            }
         }
     }
+
+    private readonly Dictionary<Guid, string?> _jobPasswordBinding = new();
 
     private static string GetActionHint(string message)
     {
@@ -249,54 +487,11 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task ExtractAsync(CompressionJob job, CancellationToken ct)
     {
-        job.Status = JobStatus.Scanning;
+        job.Status = JobStatus.Extracting;
 
         var source = job.SourcePaths.FirstOrDefault() ?? string.Empty;
-        if (string.IsNullOrEmpty(source))
-            throw new InvalidOperationException("압축 파일을 지정해 주세요.");
-
-        if (!File.Exists(source))
-            throw new FileNotFoundException("압축 파일을 찾을 수 없습니다.", source);
-
-        // EZ-C01: 저장 위치는 한 번 선택. 기본값은 원본과 같은 폴더
         var destination = job.DestinationPath;
-        if (string.IsNullOrEmpty(destination))
-        {
-            destination = Path.GetDirectoryName(source) ?? string.Empty;
-            job.DestinationPath = destination;
-        }
 
-        // EZ-C03: 인코딩 사전 확인 (목록 조회 후 인코딩 후보 분석)
-        var items = await _archiveEngine.ListArchiveAsync(source, job.Password, ct);
-        job.TotalBytes = items.Sum(i => i.UncompressedSize);
-
-        foreach (var item in items)
-        {
-            ct.ThrowIfCancellationRequested();
-            var rawBytes = Encoding.UTF8.GetBytes(item.Name ?? string.Empty);
-            var candidate = _encodingService.Analyze(item.Name ?? string.Empty, rawBytes);
-            item.NameNeedsReview = candidate.NeedsReview;
-            item.SuggestedName = candidate.SuggestedName;
-            item.OriginalEncoding = candidate.DetectedEncoding;
-        }
-
-        var needsReview = items.Any(i => i.NameNeedsReview);
-        if (needsReview)
-        {
-            StatusText = "일부 파일명의 인코딩 확인이 필요합니다.";
-        }
-
-        // EZ-C01: 스마트 출력 계획
-        var plan = _smartPlanner.Plan(destination, items);
-        job.OutputFolder = plan.SuggestedOutputFolder;
-
-        // EZ-C05: 이번 작업에만 암호 적용 (PasswordService를 통해 관리)
-        if (!string.IsNullOrEmpty(job.Password) && job.ReusePasswordForBundle)
-        {
-            _jobPasswordBinding[job.Id] = job.Password;
-        }
-
-        // 진행률 리포트
         var progress = new Progress<ExtractProgress>(p =>
         {
             job.ProcessedBytes = p.ProcessedBytes;
@@ -304,46 +499,29 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             StatusText = $"압축 해제 중: {p.CurrentFile}";
         });
 
-        // 실제 해제 (EZ-C06: 덮어쓰기는 명시적 선택, 기본은 새 폴더. 경로 탈출 방어 포함)
-        await _archiveEngine.ExtractAsync(source, job.OutputFolder, job.Password, false, ct, progress);
+        await _archiveEngine.ExtractAsync(source, destination, job.Password, false, ct, progress);
 
-        job.OutputFiles = Directory.GetFiles(job.OutputFolder, "*", SearchOption.AllDirectories).ToList();
-        StatusText = "압축 해제 완료";
+        job.OutputFolder = destination;
+        job.OutputFiles = Directory.Exists(destination)
+            ? Directory.GetFiles(destination, "*", SearchOption.AllDirectories).ToList()
+            : new List<string>();
     }
 
     private async Task CompressAsync(CompressionJob job, CancellationToken ct)
     {
         job.Status = JobStatus.Compressing;
 
-        var output = job.DestinationPath;
-        if (string.IsNullOrEmpty(output))
-        {
-            var dir = Path.GetDirectoryName(job.SourcePaths.FirstOrDefault() ?? string.Empty) ?? Path.GetTempPath();
-            output = Path.Combine(dir, $"{job.Name}.zip");
-            job.DestinationPath = output;
-        }
-
-        var level = CompressionLevel.Normal;
-        if (SelectedPreset != null)
-        {
-            if (SelectedPreset.Id == "size")
-                level = CompressionLevel.Maximum;
-            else if (SelectedPreset.Id == "general")
-                level = CompressionLevel.Fast;
-        }
-
-        // EZ-C08: 프리셋에 따른 압축 옵션 연결 (수신자 환경 안내는 UI 프리셋 설명에서 처리)
         var progress = new Progress<CompressProgress>(p =>
         {
             job.ProcessedBytes = p.ProcessedBytes;
             StatusText = $"압축 중: {p.CurrentFile}";
         });
 
-        await _archiveEngine.CompressAsync(job.SourcePaths, output, job.Password, level, ct, progress);
+        await _archiveEngine.CompressAsync(job.SourcePaths, job.DestinationPath, job.Password,
+            CompressionLevel, ct, progress);
 
-        job.OutputFolder = Path.GetDirectoryName(output) ?? string.Empty;
-        job.OutputFiles = new List<string> { output };
-        StatusText = "압축 완료";
+        job.OutputFolder = Path.GetDirectoryName(job.DestinationPath) ?? string.Empty;
+        job.OutputFiles = new List<string> { job.DestinationPath };
     }
 
     private async Task SplitZipAsync(CompressionJob job, CancellationToken ct)
@@ -352,24 +530,13 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
         var outputFolder = job.DestinationPath;
         if (string.IsNullOrEmpty(outputFolder))
-            outputFolder = Path.GetTempPath();
+            outputFolder = Path.GetDirectoryName(job.SourcePaths.FirstOrDefault() ?? string.Empty)
+                           ?? Path.GetTempPath();
 
-        // EZ-C07: 사용자가 지정한 상한 사용 (TotalBytes가 설정되지 않은 경우 기본 100MB)
-        var maxSizeBytes = job.TotalBytes > 0 ? job.TotalBytes : 100L * 1024 * 1024;
+        var maxSizeBytes = SplitSizeLimit > 0 ? SplitSizeLimit : 100L * 1024 * 1024;
 
         var result = await _archiveEngine.SplitToIndependentZipsAsync(
             job.SourcePaths, outputFolder, maxSizeBytes, job.Password, ct, null);
-
-        // EZ-C07: 생성된 각 ZIP의 실제 크기 재확인 (엔진에서 이미 검증했지만 UI에서도 확인)
-        foreach (var zipPath in result)
-        {
-            var actualSize = new FileInfo(zipPath).Length;
-            if (actualSize > maxSizeBytes)
-            {
-                throw new InvalidOperationException(
-                    $"생성된 ZIP이 상한을 초과합니다: {Path.GetFileName(zipPath)} ({actualSize} bytes)");
-            }
-        }
 
         job.OutputFiles = result;
         job.OutputFolder = outputFolder;
@@ -388,72 +555,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _queueService.RetryFailed(jobId);
         SaveRecentJobs();
-    }
-
-    /// <summary>
-    /// EZ-C10: 사용자가 지정한 폴더 안의 압축파일을 재귀적으로 찾아 목록으로 보여줍니다.
-    /// 심볼릭 링크를 따라 검색 범위를 벗어나지 않으며, 전체 디스크를 무단 스캔하지 않습니다.
-    /// </summary>
-    public List<string> ScanFolderForArchives(string folderPath, bool includeSubfolders = false)
-    {
-        if (string.IsNullOrEmpty(folderPath) || !Directory.Exists(folderPath))
-            return new List<string>();
-
-        var archives = new List<string>();
-
-        try
-        {
-            foreach (var file in Directory.GetFiles(folderPath))
-            {
-                if (IsArchiveFile(file))
-                    archives.Add(file);
-            }
-
-            if (includeSubfolders)
-            {
-                foreach (var subDir in Directory.GetDirectories(folderPath))
-                {
-                    archives.AddRange(ScanFolderForArchives(subDir, true));
-                }
-            }
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // 접근 불가 폴더는 건너뜀
-        }
-
-        return archives;
-    }
-
-    /// <summary>
-    /// EZ-C09: 완료된 작업을 최근 기록에 추가하고 로컬 파일에 저장합니다.
-    /// </summary>
-    public void AddRecentJob(CompressionJob job)
-    {
-        var recent = LoadRecentJobsInternal();
-        var existing = recent.FirstOrDefault(r => r.Id == job.Id);
-        if (existing != null)
-        {
-            existing.Status = job.Status;
-            existing.CompletedAt = job.CompletedAt;
-            existing.OutputFolder = job.OutputFolder;
-            existing.OutputFiles = job.OutputFiles;
-        }
-        else
-        {
-            recent.Add(job);
-        }
-
-        if (recent.Count > 50)
-            recent.RemoveRange(0, recent.Count - 50);
-
-        SaveRecentJobsInternal(recent);
-        StatusText = $"최근 작업 기록: {job.Name}";
-    }
-
-    public List<CompressionJob> GetRecentJobs()
-    {
-        return LoadRecentJobsInternal();
     }
 
     public void OpenResultFolder(CompressionJob job)
@@ -501,35 +602,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var recent = Jobs.Where(j => j.Status == JobStatus.Completed || j.Status == JobStatus.Failed).ToList();
-            SaveRecentJobsInternal(recent);
-        }
-        catch
-        {
-            // 기록 저장 실패는 작업에 영향을 주지 않음
-        }
-    }
-
-    private List<CompressionJob> LoadRecentJobsInternal()
-    {
-        try
-        {
-            if (!File.Exists(_recentJobsPath))
-                return new List<CompressionJob>();
-
-            var json = File.ReadAllText(_recentJobsPath, Encoding.UTF8);
-            return JsonSerializer.Deserialize<List<CompressionJob>>(json) ?? new List<CompressionJob>();
-        }
-        catch
-        {
-            return new List<CompressionJob>();
-        }
-    }
-
-    private void SaveRecentJobsInternal(List<CompressionJob> jobs)
-    {
-        try
-        {
-            var json = JsonSerializer.Serialize(jobs, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(recent, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(_recentJobsPath, json, Encoding.UTF8);
         }
         catch
@@ -542,7 +615,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            var recent = LoadRecentJobsInternal();
+            if (!File.Exists(_recentJobsPath)) return;
+            var json = File.ReadAllText(_recentJobsPath, Encoding.UTF8);
+            var recent = JsonSerializer.Deserialize<List<CompressionJob>>(json) ?? new List<CompressionJob>();
             foreach (var job in recent)
             {
                 _queueService.Enqueue(job);
@@ -554,36 +629,42 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private static bool IsArchiveFile(string path)
-    {
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        return ext is ".zip" or ".7z" or ".rar" or ".tar" or ".gz" or ".bz2" or ".xz";
-    }
-
     public event PropertyChangedEventHandler? PropertyChanged;
     protected void OnPropertyChanged([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
-    protected virtual void Dispose(bool disposing)
-    {
-        if (!_disposed)
-        {
-            if (disposing)
-            {
-                _passwordService.Dispose();
-                _archiveEngine.Dispose();
-                foreach (var cts in _jobCancellation.Values)
-                    cts.Cancel();
-                _jobCancellation.Clear();
-                _jobPasswordBinding.Clear();
-            }
-            _disposed = true;
-        }
-    }
-
     public void Dispose()
     {
-        Dispose(true);
+        if (_disposed) return;
+        _passwordService.Dispose();
+        _archiveEngine.Dispose();
+        foreach (var cts in _jobCancellation.Values)
+            cts.Cancel();
+        _jobCancellation.Clear();
+        _disposed = true;
         GC.SuppressFinalize(this);
     }
+}
+
+/// <summary>새 압축파일의 형식.</summary>
+public enum ArchiveFormat
+{
+    Zip,
+    SevenZip
+}
+
+/// <summary>해제 목적지 정책.</summary>
+public enum ExtractTarget
+{
+    /// <summary>내용에 따라 자동으로 정한다.</summary>
+    Smart,
+
+    /// <summary>현재 폴더에 풀어��니다.</summary>
+    Here,
+
+    /// <summary>압축파일 이름의 폴더를 만들어 그 안에 풉니다.</summary>
+    FolderNamed,
+
+    /// <summary>지정한 위치에 풀어냅니다.</summary>
+    Other
 }

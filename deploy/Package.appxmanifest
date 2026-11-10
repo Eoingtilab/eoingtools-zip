@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  어잉집(EoingZip) Windows 11 탐색기 컨텍스트 메뉴 등록용 sparse 패키지 매니페스트.
+  Windows 11은 레거시 쉘 동사(HKCR\*\shell)만으로는 기본 메뉴에 항목을 노출하지 않는다.
+  기본 메뉴에 노출하려면 IExplorerCommand COM 서버를 패키지 매니페스트로 선언해야 한다.
+  (Microsoft 문서: integrate-packaged-app-with-file-explorer,
+   grant-identity-to-nonpackaged-apps)
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  IgnorableNamespaces="uap rescap com desktop6">
+
+  <Identity
+    Name="EoingTools.EoingZip"
+    Publisher="CN=EoingtiLab, O=Eoingti Lab Inc., C=KR"
+    Version="0.1.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>어잉집 (EoingZip)</DisplayName>
+    <PublisherDisplayName>어잉툴즈</PublisherDisplayName>
+    <Description>무료 무광고 압축·해제 유틸리티</Description>
+    <Logo>logo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+  </Resources>
+
+  <Applications>
+    <Application Id="EoingZip" Executable="EoingZip.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="어잉집"
+        Description="무료 무광고 압축·해제 유틸리티"
+        BackgroundColor="transparent"
+        Square150x150Logo="logo.png"
+        Square44x44Logo="logo.png">
+        <uap:DefaultTile Square71x71Logo="logo.png" Wide310x150Logo="logo.png" />
+        <uap:SplashScreen Image="logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <Capability Name="documentsLibrary" />
+  </Capabilities>
+
+  <Extensions>
+    <!--
+      Windows 11 기본 컨텍스트 메뉴 확장.
+      windows.fileExplorerContextMenus 는 Windows 11 기본 메뉴에 항목을 노출한다.
+      windows.comServer 는 COM 서버(EoingZipShellExt.dll)를 등록한다.
+    -->
+    <desktop6:Extension Category="windows.fileExplorerContextMenus">
+      <desktop6:FileExplorerContextMenus>
+        <desktop6:MenuItems>
+          <desktop6:Menu>
+            <desktop6:TopLevelMenu>
+              <desktop6:Item>
+                <desktop6:InvokeCommand Name="EoingZipExtract" />
+              </desktop6:Item>
+              <desktop6:Item>
+                <desktop6:InvokeCommand Name="EoingZipCompress" />
+              </desktop6:Item>
+            </desktop6:TopLevelMenu>
+          </desktop6:Menu>
+        </desktop6:MenuItems>
+      </desktop6:FileExplorerContextMenus>
+    </desktop6:Extension>
+
+    <com:Extension Category="windows.comServer">
+      <com:ComServer>
+        <com:ExeServer Executable="EoingZipShellExt.dll" Arguments="--classfactory" DisplayName="어잉집 셸 확장">
+          <com:ComAlias Clsid="{8E4C2A60-3F1B-4E7A-9C2D-5BA710634E21}" />
+        </com:ExeServer>
+      </com:ComServer>
+    </com:Extension>
+  </Extensions>
+</Package>
