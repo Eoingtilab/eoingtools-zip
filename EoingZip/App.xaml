@@ -1,0 +1,14 @@
+<Application x:Class="EoingZip.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:EoingZip"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <SolidColorBrush x:Key="PrimaryBrush" Color="#2563EB" />
+            <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextBrush" Color="#1F2937" />
+            <SolidColorBrush x:Key="MutedBrush" Color="#6B7280" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

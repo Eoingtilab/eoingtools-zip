@@ -1,0 +1,25 @@
+# Visual Studio
+*.user
+*.suo
+*.cache
+*.opensdf
+*.sdf
+*.log
+*.ib
+*.idb
+bin/
+obj/
+.vs/
+*.dotsettings.user
+
+# .NET
+project.lock.json
+*.nupkg
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Build outputs
+out/
+publish/

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>EoingZip</RootNamespace>
+    <AssemblyName>EoingZip</AssemblyName>
+    <ApplicationIcon>Resources\icon.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Company>어잉티연구소</Company>
+    <Product>어잉집 (EoingZip)</Product>
+    <Description>무료 무광고 로컬 우선 압축/해제 유틸리티</Description>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="Resources\icon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SevenZipSharp" Version="1.1.2" />
+  </ItemGroup>
+
+</Project>
