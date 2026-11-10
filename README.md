@@ -86,17 +86,20 @@ CP949, UTF-8, Shift_JIS 등 인코딩 후보를 이름과 함께 미리 보여�
 ### 1단계: 다운로드
 GitHub 저장소의 [Releases](https://github.com/Eoingtilab/eoingtools-zip/releases) 페이지에서 최신 설치 프로그램을 다운로드합니다.
 
-### 2단계: 7-Zip 엔진 준비 (필수)
-어잉집은 압축/해제 엔진으로 **7-Zip(7z.exe)**를 사용합니다. 다음 중 하나를 선택하세요:
+### 2단계: 7-Zip 엔진
+어잉집은 압축/해제 엔진으로 **7-Zip(7z.exe)**를 사용합니다. 설치 프로그램이 엔진 파일(7z.exe, 7z.dll), 라이선스, 대응 소스와 해시 목록을 함께 설치하므로 별도 설치가 필요 없습니다.
 
-- **옵션 A**: 7-Zip을 설치한 후, `7z.exe`를 어잉집 설치 폴더에 복사합니다.
-- **옵션 B**: 7-Zip 설치 경로를 시스템 PATH 환경 변수에 추가합니다.
-
-7z.exe를 찾지 못하면 프로그램을 시작할 때 "압축 엔진을 찾을 수 없습니다" 메시지가 표시됩니다.
+엔진은 공식 7-Zip 배포본에서 추출하며, 해시는 `deploy/output/SHA256SUMS.txt`에 기록됩니다.
 
 ### 3단계: .NET 8.0 런타임
-사용자 PC에 **.NET 8.0 런타임**이 설치되어 있어야 합니다.
+사용자 PC에 **.NET 8.0 Desktop Runtime(x64)**이 설치되어 있어야 합니다.
 - 다운로드: https://dotnet.microsoft.com/download/dotnet/8.0
+
+### 4단계: 탐색기 우클릭 메뉴
+설치 프로그램이 탐색기 메뉴를 등록합니다.
+
+- **Windows 11 기본 메뉴**("더 보기" 없이 바로 보이는 메뉴): 서명된 sparse identity 패키지를 등록해야 하므로, 대상 PC에서 서명 인증서를 신뢰해야 합니다. 등록 여부는 설치 폴더의 `identity-register.log`에 남습니다.
+- **레거시 메뉴**("더 보기.options" 안쪽): 추가 설정 없이 항상 동작합니다.
 
 ---
 
@@ -143,7 +146,12 @@ EoingZip/
 ├── deploy/                   # 배포 관련 파일
 │   ├── 배포가이드.md
 │   ├── 설치가이드.md
+│   ├── package.ps1           # 배포 파이프라인 전체 (권장 진입점)
 │   ├── EoingZipSetup.iss     # Inno Setup 설치 스크립트
+│   ├── build-identity-package.ps1   # sparse identity 패키지 생성·서명
+│   ├── verify-release-gate.ps1      # 버전·설정 검사
+│   ├── verify-packaging-policy.ps1  # 설치 안전 정책 검사
+│   ├── verify-installed-integration.ps1 # 설치본 통합 시험
 │   ├── THIRD-PARTY-NOTICES.txt
 │   └── 배포준비.bat
 ├── EoingZip.sln              # Visual Studio 솔루션
@@ -154,6 +162,9 @@ EoingZip/
 │   ├── Models/               # 데이터 모델
 │   ├── Services/             # 비즈니스 로직 (엔진, 대기열, 저장소, 인코딩, 프리셋, 암호)
 │   └── Resources/icon.ico    # 앱 아이콘
+├── native/
+│   ├── EoingZipEngine/       # 7-Zip C API 네이티브 어댑터 (암호 메모리 처리, 덮어쓰기 금지)
+│   └── EoingZipShellExt/     # Windows 11 기본 메뉴용 IExplorerCommand COM 서버
 └── opencode.jsonc            # OpenCode 빌드 권한 설정
 ```
 
@@ -182,8 +193,9 @@ EoingZip/
 ## ⚠️ 알려진 제한
 
 - EGG·ALZ 포맷은 라이선스와 실제 호환성 검증 후 별도 지원 예정입니다.
-- 7z.exe 엔진 파일이 별도로 필요합니다.
-- 암호는 7-Zip CLI의 `-p` 인수를 통해 전달되므로, 명령줄에 노출될 수 있습니다. 향상된 보안을 위해서는 7z.dll 직접 호출 방식 적용이 필요합니다.
+- Windows 11 기본 우클릭 메뉴는 sparse identity 패키지 등록이 필요한데, 이 패키지는 서명 인증서가 대상 PC에서 신뢰되어야 등록됩니다. 개발 단계에서는 자체 서명 CA 체인을 사용하므로, 실제 배포에는 정식 코드 서명 인증서가 필요합니다.
+- 설치 프로그램은 framework-dependent 빌드이므로 .NET 8 Desktop Runtime(x64)이 필요합니다.
+- 암호는 7-Zip CLI의 `-p` 인수가 아니라 COM 암호 콜백과 네이티브 어댑터의 메모리 경로를 통해 전달되어, 명령줄이나 프로세스 목록에 노출되지 않습니다.
 
 ---
 
