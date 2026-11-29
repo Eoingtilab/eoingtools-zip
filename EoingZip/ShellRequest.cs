@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace EoingZip;
@@ -14,12 +15,20 @@ public sealed class ShellRequest
         Paths = paths;
     }
 
-    /// <summary>"extract" 또는 "compress".</summary>
+    /// <summary>
+    /// "extract", "extract-here", "extract-smart", "extract-folder",
+    /// "compress", "compress-zip", "compress-7z" 중 하나.
+    /// </summary>
     public string Mode { get; }
 
     /// <summary>사용자가 선택한 항목 경로.</summary>
     public IReadOnlyList<string> Paths { get; }
 
-    public bool IsExtract => string.Equals(Mode, "extract", System.StringComparison.OrdinalIgnoreCase);
-    public bool IsCompress => string.Equals(Mode, "compress", System.StringComparison.OrdinalIgnoreCase);
+    public bool IsExtract => Mode.StartsWith("extract", StringComparison.OrdinalIgnoreCase);
+    public bool IsCompress => Mode.StartsWith("compress", StringComparison.OrdinalIgnoreCase);
+    public bool IsImmediateExtractHere => string.Equals(Mode, "extract-here", StringComparison.OrdinalIgnoreCase);
+    public bool IsImmediateExtractSmart => string.Equals(Mode, "extract-smart", StringComparison.OrdinalIgnoreCase);
+    public bool IsImmediateExtractFolder => string.Equals(Mode, "extract-folder", StringComparison.OrdinalIgnoreCase);
+    public bool IsImmediateCompressZip => string.Equals(Mode, "compress-zip", StringComparison.OrdinalIgnoreCase);
+    public bool IsImmediateCompress7z => string.Equals(Mode, "compress-7z", StringComparison.OrdinalIgnoreCase);
 }

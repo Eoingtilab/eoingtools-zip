@@ -31,7 +31,13 @@ function Test-InstallerPolicy([string]$Text) {
 			$isOwned = $false
 			if ($line -match 'Subkey:\s*"([^"]+)"') {
 				$subkey = $Matches[1]
-				$isOwned = $ownedSubkeys -contains $subkey
+				$isOwned = ($ownedSubkeys -contains $subkey) -or
+					($subkey -like 'Software\Classes\*\shell\EoingZip\shell\*') -or
+					($subkey -like 'Software\Classes\Directory\shell\EoingZip\shell\*') -or
+					($subkey -like 'Software\Classes\EoingZip.Archive*') -or
+					($subkey -like 'Software\EoingTools\EoingZip\Capabilities*') -or
+					($subkey -match '^Software\\Classes\\\.(zip|7z|rar|tar|gz|bz2|xz)\\OpenWithProgids$') -or
+					($subkey -eq 'Software\RegisteredApplications' -and $line -match 'ValueName:\s*"EoingZip"')
 			}
 			if ($line -notmatch '^Root:\s*HKCU;' -or !$isOwned) {
 				$errors.Add('Explorer registration must be per-user and limited to owned EoingZip keys.')

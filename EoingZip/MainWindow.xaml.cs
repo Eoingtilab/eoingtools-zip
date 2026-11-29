@@ -55,14 +55,44 @@ public partial class MainWindow : Window
     {
         if (args.Count == 0) return null;
 
-        var files = args.Where(a => !string.IsNullOrWhiteSpace(a) && System.IO.File.Exists(a)).ToList();
+        string? explicitMode = null;
+        var pathArgs = new List<string>();
+        foreach (var a in args)
+        {
+            if (string.IsNullOrWhiteSpace(a)) continue;
+            if (a.StartsWith("--", StringComparison.Ordinal))
+            {
+                explicitMode = a[2..].ToLowerInvariant();
+                continue;
+            }
+            pathArgs.Add(a);
+        }
+
+        var existingPaths = pathArgs
+            .Where(p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p))
+            .ToList();
+        if (existingPaths.Count == 0) return null;
+
+        if (!string.IsNullOrEmpty(explicitMode))
+        {
+            return explicitMode switch
+            {
+                "extract-here" or "extract-smart" or "extract-folder" or "extract" =>
+                    new ShellRequest(explicitMode, existingPaths),
+                "compress-zip" or "compress-7z" or "compress" =>
+                    new ShellRequest(explicitMode, existingPaths),
+                _ => null
+            };
+        }
+
+        var files = existingPaths.Where(System.IO.File.Exists).ToList();
         if (files.Count > 0)
         {
             var archive = files.FirstOrDefault(IsArchiveFile);
             if (archive != null) return new ShellRequest("extract", new[] { archive });
         }
 
-        var folders = args.Where(a => !string.IsNullOrWhiteSpace(a) && System.IO.Directory.Exists(a)).ToList();
+        var folders = existingPaths.Where(System.IO.Directory.Exists).ToList();
         if (folders.Count > 0)
         {
             return new ShellRequest("compress", folders);
@@ -90,6 +120,19 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(name))
                 Vm.NewArchiveName = name;
 
+            if (request.IsImmediateCompressZip)
+            {
+                Vm.NewArchiveFormat = ViewModels.ArchiveFormat.Zip;
+                await Vm.ExecuteCreateArchiveAsync(_cts.Token);
+                return;
+            }
+            if (request.IsImmediateCompress7z)
+            {
+                Vm.NewArchiveFormat = ViewModels.ArchiveFormat.SevenZip;
+                await Vm.ExecuteCreateArchiveAsync(_cts.Token);
+                return;
+            }
+
             Vm.StatusText = $"{request.Paths.Count}개 항목으로 새 압축파일을 만듭니다.";
             return;
         }
@@ -104,6 +147,22 @@ public partial class MainWindow : Window
             }
 
             await OpenArchiveAsync(archive);
+
+            if (request.IsImmediateExtractHere)
+            {
+                Vm.ExtractTarget = ViewModels.ExtractTarget.Here;
+                await ExecuteExtractSafelyAsync();
+            }
+            else if (request.IsImmediateExtractSmart)
+            {
+                Vm.ExtractTarget = ViewModels.ExtractTarget.Smart;
+                await ExecuteExtractSafelyAsync();
+            }
+            else if (request.IsImmediateExtractFolder)
+            {
+                Vm.ExtractTarget = ViewModels.ExtractTarget.FolderNamed;
+                await ExecuteExtractSafelyAsync();
+            }
         }
     }
 
@@ -510,6 +569,34 @@ public partial class MainWindow : Window
     private void OnOpenLatestFolderClick(object sender, RoutedEventArgs e) => Vm.OpenLatestResultFolder();
 
     private void OnClearJobsClick(object sender, RoutedEventArgs e) => Vm.ClearCompletedJobs();
+
+    private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "ms-settings:defaultapps?registeredAppUser=EoingZip",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "ms-settings:defaultapps",
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"기본 앱 설정을 열지 못했습니다.\n\n{ex.Message}",
+                    "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
 
     private void OnTreeSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {

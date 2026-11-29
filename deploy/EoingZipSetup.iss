@@ -66,21 +66,63 @@ Source: "deploy\logo-310.png"; DestDir: "{app}"
 Root: HKCU; Subkey: "Software\EoingTools\EoingZip"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
 
 ; ------------------------------------------------------------------
-; 탐색기 우클릭 메뉴 (사용자별 HKCU, 어잉집 소유 키만 정리한다)
-; Registries는 항상 기록해 기본 상태에서 메뉴가 등록되도록 한다.
-; 사용자가 'notcontextmenu'를 선택하면 [Run]에서 등록을 되돌린다.
+; 기본 프로그램 연결 (ProgID + Capabilities + OpenWithProgids, HKCU 전용)
 ; ------------------------------------------------------------------
-; 파일: 압축파일 열기 / 해제
-Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: ""; ValueData: "어잉집으로 열기"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\EoingZip.exe,0"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집으로 열기"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\EoingZip.Archive"; ValueType: string; ValueName: ""; ValueData: "어잉집 압축파일"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\EoingZip.Archive\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\EoingZip.exe,0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\EoingZip.Archive\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" ""%1"""; Flags: uninsdeletekey
 
-; 폴더: 새 압축 만들기
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip"; ValueType: string; ValueName: ""; ValueData: "어잉집으로 압축하기"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "어잉집 (EoingZip)"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "간편하고 빠르고 광고 없는 무료 압축 유틸리티"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".zip"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".7z"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".rar"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".tar"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gz"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".bz2"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\EoingTools\EoingZip\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xz"; ValueData: "EoingZip.Archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "EoingZip"; ValueData: "Software\EoingTools\EoingZip\Capabilities"; Flags: uninsdeletevalue
+
+Root: HKCU; Subkey: "Software\Classes\.zip\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.7z\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.rar\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.tar\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.gz\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.bz2\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.xz\OpenWithProgids"; ValueType: none; ValueName: "EoingZip.Archive"; Flags: uninsdeletevalue
+
+; ------------------------------------------------------------------
+; 탐색기 우클릭 메뉴 (사용자별 HKCU, 반디집 스타일 하위 메뉴)
+; ------------------------------------------------------------------
+; 파일: 풀기/열기/압축 하위 메뉴
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\EoingZip.exe,0"; Flags: uninsdeletekey
+
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\01_here"; ValueType: string; ValueName: "MUIVerb"; ValueData: "여기에 풀기"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\01_here\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --extract-here ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\02_smart"; ValueType: string; ValueName: "MUIVerb"; ValueData: "알아서 풀기"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\02_smart\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --extract-smart ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\03_folder"; ValueType: string; ValueName: "MUIVerb"; ValueData: "파일명 폴더에 풀기"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\03_folder\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --extract-folder ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\04_open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집으로 열기"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\04_open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\05_zip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "여기에 ZIP으로 압축"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\05_zip\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --compress-zip ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\06_7z"; ValueType: string; ValueName: "MUIVerb"; ValueData: "여기에 7z로 압축"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\EoingZip\shell\06_7z\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --compress-7z ""%1"""; Flags: uninsdeletekey
+
+; 폴더: 압축 하위 메뉴
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\EoingZip.exe,0"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집으로 압축하기"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" ""%1"""; Flags: uninsdeletekey
+
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\01_zip"; ValueType: string; ValueName: "MUIVerb"; ValueData: "여기에 ZIP으로 압축"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\01_zip\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --compress-zip ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\02_7z"; ValueType: string; ValueName: "MUIVerb"; ValueData: "여기에 7z로 압축"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\02_7z\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" --compress-7z ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\03_open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "어잉집으로 압축하기..."; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\EoingZip\shell\03_open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoingZip.exe"" ""%1"""; Flags: uninsdeletekey
 
 [Icons]
 Name: "{group}\어잉집"; Filename: "{app}\EoingZip.exe"

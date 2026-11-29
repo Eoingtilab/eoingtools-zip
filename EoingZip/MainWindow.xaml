@@ -8,6 +8,7 @@
         WindowStartupLocation="CenterScreen"
         AllowDrop="True" Drop="OnDrop"
         FontFamily="{StaticResource NalaApps.FontFamily}"
+        TextElement.FontFamily="{StaticResource NalaApps.FontFamily}"
         Background="{StaticResource NalaApps.Brush.AppBackground}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" TextOptions.TextHintingMode="Fixed">
@@ -72,6 +73,8 @@
                 <MenuItem Header="저장 위치 기본값(원본과 동일)" Click="OnResetDestinationClick" />
                 <MenuItem Header="최근 결과 폴더 열기" Click="OnOpenLatestFolderClick" />
                 <MenuItem Header="완료된 작업 기록 비우기" Click="OnClearJobsClick" />
+                <Separator />
+                <MenuItem Header="기본 프로그램으로 지정..." Click="OnOpenDefaultAppsClick" />
             </MenuItem>
 
             <MenuItem Header="도움말(_H)">
