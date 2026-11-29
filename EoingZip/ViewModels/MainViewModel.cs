@@ -334,7 +334,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var result = await _updateService.CheckAsync(ct);
-            CurrentVersionText = result.CurrentVersionText;
+            if (!string.IsNullOrWhiteSpace(result.CurrentVersionText))
+                CurrentVersionText = result.CurrentVersionText;
 
             if (result.Failed)
             {
