@@ -12,6 +12,29 @@
             <!-- 공통 키트에 없는 변환기만 제품 고유로 등록한다. -->
             <conv:BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
 
+            <!-- WPF 시스템 테마(Aero2)가 Menu/DataGrid/TreeView 폰트를 맑은 고딕으로 덮어쓰지 않도록 강제 -->
+            <Style TargetType="Menu">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="MenuItem">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="DataGrid">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="TreeView">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="ComboBox">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="ListBox">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource NalaApps.FontFamily}" />
+            </Style>
+
             <!--
               공통 키트의 NalaFieldLabel 은 같은 파일이 아닌 사전
               (DesignSystem.xaml / Fonts.xaml) 의 키를 StaticResource 로 참조한다.
