@@ -117,6 +117,7 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
                     FullPath = entry.Path,
                     UncompressedSize = entry.Size,
                     CompressedSize = entry.PackedSize,
+                    ModifiedTime = entry.ModifiedTime,
                     IsDirectory = entry.IsDirectory,
                     IsEncrypted = entry.IsEncrypted,
                     NameNeedsReview = false

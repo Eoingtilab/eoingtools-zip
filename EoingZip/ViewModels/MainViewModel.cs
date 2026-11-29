@@ -99,12 +99,32 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool HasNoSources => !HasSources;
     public string EngineStatusText => _archiveEngine.EngineDescription;
 
+    public ObservableCollection<ArchiveTreeNode> ArchiveTreeNodes { get; } = new();
+
+    public string ArchiveSummaryText
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(CurrentArchivePath) || !File.Exists(CurrentArchivePath))
+                return string.Empty;
+
+            var fileCount = CurrentEntries.Count(e => !e.IsDirectory);
+            var folderCount = CurrentEntries.Count(e => e.IsDirectory);
+            var bytes = new FileInfo(CurrentArchivePath).Length;
+            var sizeStr = bytes < 1024 * 1024
+                ? $"{bytes / 1024.0:F1} KB"
+                : $"{bytes / (1024.0 * 1024.0):F1} MB";
+
+            return $"파일: {fileCount}, 폴더: {folderCount}, 압축 파일 크기: {sizeStr}";
+        }
+    }
+
     /// <summary>현재 압축파일 내부의 탐색 위치(폴더 경로).</summary>
     private string _currentFolder = string.Empty;
     public string CurrentFolder
     {
         get => _currentFolder;
-        set { _currentFolder = value; OnPropertyChanged(); }
+        set { _currentFolder = value; OnPropertyChanged(); OnPropertyChanged(nameof(VisibleEntries)); }
     }
 
     /// <summary>압축파일 내부 항목 검색어.</summary>
@@ -115,16 +135,35 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set { _entryFilter = value; OnPropertyChanged(); OnPropertyChanged(nameof(VisibleEntries)); }
     }
 
-    /// <summary>검색어를 반영한 표시 대상 항목.</summary>
+    /// <summary>현재 폴더 및 검색어를 반영한 표시 대상 항목.</summary>
     public IEnumerable<ArchiveItem> VisibleEntries
     {
         get
         {
-            if (string.IsNullOrWhiteSpace(EntryFilter))
-                return CurrentEntries;
+            if (!string.IsNullOrWhiteSpace(EntryFilter))
+            {
+                return CurrentEntries.Where(e =>
+                    e.Path.Contains(EntryFilter, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var prefix = string.IsNullOrEmpty(CurrentFolder)
+                ? string.Empty
+                : CurrentFolder.Replace('\\', '/').Trim('/') + "/";
 
             return CurrentEntries.Where(e =>
-                e.Path.Contains(EntryFilter, StringComparison.OrdinalIgnoreCase));
+            {
+                var norm = e.FullPath.Replace('\\', '/').Trim('/');
+                if (string.IsNullOrEmpty(norm)) return false;
+
+                if (string.IsNullOrEmpty(prefix))
+                    return !norm.Contains('/');
+
+                if (!norm.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                var rest = norm[prefix.Length..];
+                return !string.IsNullOrEmpty(rest) && !rest.Contains('/');
+            });
         }
     }
 
@@ -436,6 +475,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                 CurrentEntries.Add(item);
             }
 
+            BuildArchiveTree();
+            OnPropertyChanged(nameof(ArchiveSummaryText));
             StatusText = $"{CurrentEntries.Count}개 항목을 불러왔습니다.";
         }
         catch (UnauthorizedAccessException)
@@ -466,8 +507,70 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         CurrentFolder = string.Empty;
         EntryFilter = string.Empty;
         CurrentEntries.Clear();
+        ArchiveTreeNodes.Clear();
         OnPropertyChanged(nameof(VisibleEntries));
+        OnPropertyChanged(nameof(ArchiveSummaryText));
         StatusText = "압축파일을 열거나 새로 만들 대상을 추가하세요.";
+    }
+
+    private void BuildArchiveTree()
+    {
+        ArchiveTreeNodes.Clear();
+        if (string.IsNullOrEmpty(CurrentArchivePath)) return;
+
+        var root = new ArchiveTreeNode
+        {
+            Name = Path.GetFileName(CurrentArchivePath),
+            FolderPath = string.Empty,
+            IsExpanded = true
+        };
+
+        var folderSet = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in CurrentEntries)
+        {
+            var norm = entry.FullPath.Replace('\\', '/').Trim('/');
+            if (string.IsNullOrEmpty(norm)) continue;
+
+            if (entry.IsDirectory)
+            {
+                folderSet.Add(norm);
+            }
+            else
+            {
+                var slash = norm.LastIndexOf('/');
+                if (slash > 0)
+                {
+                    var dir = norm[..slash];
+                    var parts = dir.Split('/');
+                    var acc = string.Empty;
+                    foreach (var p in parts)
+                    {
+                        acc = string.IsNullOrEmpty(acc) ? p : $"{acc}/{p}";
+                        folderSet.Add(acc);
+                    }
+                }
+            }
+        }
+
+        var map = new Dictionary<string, ArchiveTreeNode>(StringComparer.OrdinalIgnoreCase)
+        {
+            [string.Empty] = root
+        };
+
+        foreach (var folder in folderSet)
+        {
+            var slash = folder.LastIndexOf('/');
+            var parentPath = slash > 0 ? folder[..slash] : string.Empty;
+            var name = slash > 0 ? folder[(slash + 1)..] : folder;
+            var node = new ArchiveTreeNode { Name = name, FolderPath = folder };
+            map[folder] = node;
+            if (map.TryGetValue(parentPath, out var parentNode))
+                parentNode.Children.Add(node);
+            else
+                root.Children.Add(node);
+        }
+
+        ArchiveTreeNodes.Add(root);
     }
 
     public async Task<(bool Ok, string Error)> TestCurrentArchiveAsync(CancellationToken ct)
@@ -928,4 +1031,12 @@ public enum ExtractTarget
 
     /// <summary>지정한 위치에 풀어냅니다.</summary>
     Other
+}
+
+public class ArchiveTreeNode
+{
+    public string Name { get; set; } = string.Empty;
+    public string FolderPath { get; set; } = string.Empty;
+    public bool IsExpanded { get; set; }
+    public ObservableCollection<ArchiveTreeNode> Children { get; } = new();
 }

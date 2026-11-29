@@ -52,9 +52,8 @@ Source: "publish\licenses\*"; DestDir: "{app}\licenses"; Flags: recursesubdirs c
 ; sparse identity 패키지(서명된 MSIX)를 등록해 패키지 식별자를 부여한다.
 ; (Microsoft 문서: integrate-packaged-app-with-file-explorer, grant-identity-to-nonpackaged-apps)
 Source: "deploy\Package.appxmanifest"; DestDir: "{app}"; DestName: "AppxManifest.xml"
-Source: "output\EoingZipIdentity.msix"; DestDir: "{app}"; Flags: isreadme skipifsourcedoesntexist
 Source: "output\EoingZipIdentity.msix"; DestDir: "{app}"; DestName: "EoingZipIdentity.msix"; Flags: skipifsourcedoesntexist
-Source: "output\identity-package.json"; DestDir: "{app}"; Flags: isreadme skipifsourcedoesntexist
+Source: "output\identity-package.json"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
 Source: "deploy\logo-44.png"; DestDir: "{app}"
 Source: "deploy\logo-71.png"; DestDir: "{app}"
 Source: "deploy\logo-150.png"; DestDir: "{app}"

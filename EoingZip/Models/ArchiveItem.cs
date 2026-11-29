@@ -25,6 +25,30 @@ public class ArchiveItem
 
     public string TypeBadge => IsDirectory ? "폴더" : (IsEncrypted ? "암호" : "파일");
 
+    public string ShortExt
+    {
+        get
+        {
+            if (IsDirectory) return "DIR";
+            var ext = System.IO.Path.GetExtension(FullPath).TrimStart('.').ToUpperInvariant();
+            return string.IsNullOrEmpty(ext) ? "FILE" : (ext.Length > 4 ? ext[..4] : ext);
+        }
+    }
+
+    public string DisplayName
+    {
+        get
+        {
+            var trimmed = FullPath.Replace('\\', '/').TrimEnd('/');
+            var idx = trimmed.LastIndexOf('/');
+            return idx >= 0 ? trimmed[(idx + 1)..] : trimmed;
+        }
+    }
+
+    public string FormattedCompressedSize => IsDirectory ? "" : $"{CompressedSize:N0}";
+    public string FormattedUncompressedSize => IsDirectory ? "" : $"{UncompressedSize:N0}";
+    public string FormattedModifiedTime => ModifiedTime == DateTime.MinValue ? "-" : ModifiedTime.ToString("yyyy-MM-dd HH:mm");
+
     public string FormattedSize
     {
         get

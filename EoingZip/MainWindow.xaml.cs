@@ -510,6 +510,14 @@ public partial class MainWindow : Window
 
     private void OnClearJobsClick(object sender, RoutedEventArgs e) => Vm.ClearCompletedJobs();
 
+    private void OnTreeSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (e.NewValue is ViewModels.ArchiveTreeNode node)
+        {
+            Vm.CurrentFolder = node.FolderPath;
+        }
+    }
+
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
