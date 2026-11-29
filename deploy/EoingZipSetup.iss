@@ -131,6 +131,7 @@ Name: "{autodesktop}\어잉집"; Filename: "{app}\EoingZip.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{app}\EoingZip.exe"; Description: "어잉집 실행"; Flags: nowait postinstall skipifsilent
+Filename: "ms-settings:defaultapps"; Description: "기본 압축 프로그램으로 지정하기 (Windows 기본 앱 설정 열기)"; Flags: shellexec nowait postinstall skipifsilent
 ; Windows 11 기본 컨텍스트 메뉴용 sparse identity 패키지 등록.
 ; 서명 인증서가 대상 PC에서 신뢰되어야 등록된다.
 ; 신뢰되지 않으면 레거시 쉘 동사 등록(더보기 메뉴)이 그대로 동작한다.
