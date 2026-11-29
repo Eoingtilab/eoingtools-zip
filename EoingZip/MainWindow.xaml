@@ -3,286 +3,309 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:EoingZip.ViewModels"
         Title="어잉집 (EoingZip)"
-        Width="1100" Height="700"
-        MinWidth="880" MinHeight="560"
+        Width="980" Height="640"
+        MinWidth="760" MinHeight="480"
         WindowStartupLocation="CenterScreen"
+        AllowDrop="True" Drop="OnDrop"
         Background="{StaticResource NalaApps.Brush.AppBackground}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" TextOptions.TextHintingMode="Fixed">
     <Window.DataContext>
         <vm:MainViewModel />
     </Window.DataContext>
+
     <Grid Style="{StaticResource NalaApps.AppRoot}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 헤더: 로고 + 앱명 -->
-        <Border Grid.Row="0" Padding="24,18,24,0">
-            <StackPanel Orientation="Horizontal">
-                <Border Width="38" Height="38" CornerRadius="11" Background="{StaticResource NalaApps.Brush.PrimaryGradient}" Effect="{StaticResource NalaApps.Effect.ButtonShadow}">
-                    <TextBlock Text="E" Foreground="White" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource NalaApps.FontFamily}" />
-                </Border>
-                <StackPanel VerticalAlignment="Center" Margin="11,0,0,0">
-                    <TextBlock Text="어잉집" Style="{StaticResource NalaApps.PageTitle}" FontSize="19" />
-                    <TextBlock Text="압축·해제 유틸리티" Style="{StaticResource NalaApps.CaptionText}" />
+        <!-- 1. 상단 메뉴바 -->
+        <Menu Grid.Row="0" Background="{StaticResource NalaApps.Brush.Surface}"
+              BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,0,0,1"
+              Padding="6,3">
+            <MenuItem Header="파일(_F)">
+                <MenuItem Header="압축파일 열기(_O)..." Click="OnOpenArchiveClick" />
+                <MenuItem Header="새로 압축하기(_N)" Click="OnCreateModeClick" />
+                <Separator />
+                <MenuItem Header="압축할 파일 추가..." Click="OnAddFilesAndSwitchClick" />
+                <MenuItem Header="압축할 폴더 추가..." Click="OnAddFolderAndSwitchClick" />
+                <MenuItem Header="현재 목록 비우기" Click="OnClearCurrentClick" />
+                <Separator />
+                <MenuItem Header="끝내기(_X)" Click="OnExitClick" />
+            </MenuItem>
+
+            <MenuItem Header="작업(_A)">
+                <MenuItem Header="스마트 풀기 (기본)" Click="OnExtractSmartClick" />
+                <MenuItem Header="여기에 풀기" Click="OnExtractHereClick" />
+                <MenuItem Header="압축파일 이름 폴더에 풀기" Click="OnExtractFolderNamedClick" />
+                <MenuItem Header="다른 위치에 풀기..." Click="OnExtractOtherClick" />
+                <Separator />
+                <MenuItem Header="압축 만들기 실행" Click="OnCreateArchiveClick" />
+                <MenuItem Header="무결성 검사 (테스트)" Click="OnTestArchiveClick" />
+                <MenuItem Header="암호 설정..." Click="OnPromptPasswordClick" />
+            </MenuItem>
+
+            <MenuItem Header="옵션(_O)">
+                <MenuItem Header="압축 형식">
+                    <MenuItem Header="ZIP (.zip) - 높은 호환성" Tag="Zip" Click="OnSetFormatMenuClick" />
+                    <MenuItem Header="7z (.7z) - 높은 압축률" Tag="SevenZip" Click="OnSetFormatMenuClick" />
+                </MenuItem>
+                <MenuItem Header="압축 속도">
+                    <MenuItem Header="빠르게 (고속)" Tag="Fast" Click="OnSetLevelMenuClick" />
+                    <MenuItem Header="보통 (권장)" Tag="Normal" Click="OnSetLevelMenuClick" />
+                    <MenuItem Header="최대 (고압축)" Tag="Maximum" Click="OnSetLevelMenuClick" />
+                </MenuItem>
+                <MenuItem Header="독립 ZIP 나눠 담기">
+                    <MenuItem Header="분할 안 함" Tag="0" Click="OnSetSplitMenuClick" />
+                    <MenuItem Header="10 MB 단위로 나누기" Tag="10" Click="OnSetSplitMenuClick" />
+                    <MenuItem Header="25 MB 단위로 나누기" Tag="25" Click="OnSetSplitMenuClick" />
+                    <MenuItem Header="50 MB 단위로 나누기" Tag="50" Click="OnSetSplitMenuClick" />
+                    <MenuItem Header="100 MB 단위로 나누기" Tag="100" Click="OnSetSplitMenuClick" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="저장 위치 변경..." Click="OnChangeDestinationClick" />
+                <MenuItem Header="저장 위치 기본값(원본과 동일)" Click="OnResetDestinationClick" />
+                <MenuItem Header="최근 결과 폴더 열기" Click="OnOpenLatestFolderClick" />
+                <MenuItem Header="완료된 작업 기록 비우기" Click="OnClearJobsClick" />
+            </MenuItem>
+
+            <MenuItem Header="도움말(_H)">
+                <MenuItem Header="업데이트 확인" Click="OnCheckUpdateClick" />
+                <MenuItem Header="업데이트 설치" Visibility="{Binding HasPreparedUpdate, Converter={StaticResource BooleanToVisibility}}" Click="OnApplyUpdateClick" />
+                <Separator />
+                <MenuItem Header="어잉집 정보" Click="OnAboutClick" />
+            </MenuItem>
+        </Menu>
+
+        <!-- 2. 심플 1줄 툴바 -->
+        <Border Grid.Row="1" Background="{StaticResource NalaApps.Brush.Surface}"
+                BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,0,0,1"
+                Padding="10,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OpenModeButton" Content="열기 모드" Style="{StaticResource ToolbarActionButton}" Click="OnOpenModeClick" />
+                    <Button x:Name="CreateModeButton" Content="압축 모드" Style="{StaticResource ToolbarActionButton}" Click="OnCreateModeClick" />
                 </StackPanel>
-            </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="📂 열기" Style="{StaticResource ToolbarActionButton}" Click="OnOpenArchiveClick" ToolTip="압축파일 열기" />
+                    <Button Content="📤 풀기" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnExtractClick" ToolTip="현재 설정된 위치로 압축 풀기" />
+                    <Button Content="📦 새 압축" Style="{StaticResource ToolbarActionButton}" Click="OnCreateModeClick" ToolTip="새 압축파일 만들기 모드로 전환" />
+                    <Button Content="➕ 파일" Style="{StaticResource ToolbarActionButton}" Click="OnAddFilesAndSwitchClick" ToolTip="압축할 파일 추가" />
+                    <Button Content="📁 폴더" Style="{StaticResource ToolbarActionButton}" Click="OnAddFolderAndSwitchClick" ToolTip="압축할 폴더 추가" />
+                    <Border Width="1" Height="20" Background="{StaticResource NalaApps.Brush.Border}" Margin="4,0,8,0" />
+                    <Button Content="✔ 검사" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnTestArchiveClick" ToolTip="압축파일 무결성 검사" />
+                    <Button Content="🔑 암호" Style="{StaticResource ToolbarActionButton}" Click="OnPromptPasswordClick" ToolTip="이번 작업에만 사용할 암호 설정" />
+                    <Button Content="📍 위치" Style="{StaticResource ToolbarActionButton}" Click="OnChangeDestinationClick" ToolTip="저장 위치 선택" />
+                    <Button Content="🗂 결과" Style="{StaticResource ToolbarActionButton}" Click="OnOpenLatestFolderClick" ToolTip="최근 완료된 결과 폴더 열기" />
+                </StackPanel>
+            </DockPanel>
         </Border>
 
-        <!-- 모드 전환 -->
-        <Border Grid.Row="1" Margin="24,12,24,0">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="OpenModeButton" Content="압축파일 열기" Style="{StaticResource ModeButton}"
-                        Click="OnOpenModeClick" />
-                <Button x:Name="CreateModeButton" Content="새로 압축하기" Style="{StaticResource ModeButton}"
-                        Click="OnCreateModeClick" />
-            </StackPanel>
+        <!-- 3. 주소/경로 & 검색 바 -->
+        <Border Grid.Row="2" Padding="12,8" Background="{StaticResource NalaApps.Brush.AppBackground}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="220" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#EBF2FD" CornerRadius="6" Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ModeTitle}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource NalaApps.Brush.Primary}" />
+                </Border>
+
+                <TextBox Grid.Column="1" IsReadOnly="True"
+                         Text="{Binding CurrentArchivePath, Mode=OneWay, TargetNullValue='압축파일을 열거나 파일·폴더를 끌어다 놓으세요'}"
+                         MinHeight="30" Padding="8,5" VerticalContentAlignment="Center"
+                         Background="{StaticResource NalaApps.Brush.Surface}"
+                         BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
+                         Foreground="{StaticResource NalaApps.Brush.Text}" FontSize="12"
+                         Visibility="{Binding IsOpenMode, Converter={StaticResource BooleanToVisibility}}" />
+
+                <TextBox Grid.Column="1" IsReadOnly="True"
+                         Text="{Binding DestinationFolder, Mode=OneWay, TargetNullValue='저장 위치: 원본과 같은 폴더 (변경 가능)'}"
+                         MinHeight="30" Padding="8,5" VerticalContentAlignment="Center"
+                         Background="{StaticResource NalaApps.Brush.Surface}"
+                         BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
+                         Foreground="{StaticResource NalaApps.Brush.Text}" FontSize="12"
+                         Visibility="{Binding IsCreateMode, Converter={StaticResource BooleanToVisibility}}" />
+
+                <Grid Grid.Column="2" Margin="8,0,0,0" Visibility="{Binding IsOpenMode, Converter={StaticResource BooleanToVisibility}}">
+                    <TextBox x:Name="FilterBox" Text="{Binding EntryFilter, UpdateSourceTrigger=PropertyChanged}"
+                             MinHeight="30" Padding="8,5" VerticalContentAlignment="Center"
+                             Background="{StaticResource NalaApps.Brush.Surface}"
+                             BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
+                             ToolTip="이름으로 찾기" />
+                </Grid>
+
+                <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Text="{Binding NewArchiveSources.Count, StringFormat='추가된 항목 {0}개'}"
+                           Style="{StaticResource NalaApps.CaptionText}"
+                           Visibility="{Binding IsCreateMode, Converter={StaticResource BooleanToVisibility}}" />
+            </Grid>
         </Border>
 
-        <!-- 작업 영역 -->
-        <Grid Grid.Row="2" Margin="24,10,24,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="330" />
-            </Grid.ColumnDefinitions>
-
-            <!-- 좌측: 모드별 주 작업면 -->
-            <Border Grid.Column="0" Style="{StaticResource NalaApps.WorkspaceCard}">
+        <!-- 4. 중앙 메인 작업 영역 (단일 풀뷰) -->
+        <Grid Grid.Row="3" Margin="12,0,12,10">
+            <!-- === 열기 모드: DataGrid 테이블 === -->
+            <Border Background="{StaticResource NalaApps.Brush.Surface}"
+                    BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
+                    CornerRadius="8"
+                    Visibility="{Binding IsOpenMode, Converter={StaticResource BooleanToVisibility}}">
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- 작업 제목 -->
-                    <StackPanel Grid.Row="0" Margin="20,18,20,0">
-                        <TextBlock Text="{Binding ModeTitle}" FontSize="19" FontWeight="Bold" Foreground="{StaticResource NalaApps.Brush.TextStrong}" />
-                        <TextBlock Text="{Binding ModeDescription}" Style="{StaticResource NalaApps.CaptionText}" Margin="0,4,0,0" />
+                    <DataGrid Grid.Row="0" ItemsSource="{Binding VisibleEntries}"
+                              AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="#EEF1F6"
+                              Background="{StaticResource NalaApps.Brush.Surface}"
+                              BorderThickness="0" RowHeight="30" FontSize="12"
+                              SelectionMode="Extended"
+                              Visibility="{Binding HasArchive, Converter={StaticResource BooleanToVisibility}}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="이름" Binding="{Binding Path}" Width="*" />
+                            <DataGridTextColumn Header="종류" Binding="{Binding TypeBadge}" Width="70" />
+                            <DataGridTextColumn Header="원본 크기" Binding="{Binding FormattedSize}" Width="100" />
+                            <DataGridTextColumn Header="수정일" Binding="{Binding ModifiedTime, StringFormat='yyyy-MM-dd HH:mm'}" Width="140" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <!-- 빈 화면 드롭존 안내 -->
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding HasNoArchive, Converter={StaticResource BooleanToVisibility}}">
+                        <TextBlock Text="압축파일을 여기에 끌어다 놓으세요" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{StaticResource NalaApps.Brush.TextStrong}" HorizontalAlignment="Center" />
+                        <TextBlock Text="또는 상단 [열기] 버튼을 눌러 압축파일(ZIP · 7z · RAR · TAR · GZ · BZ2 · XZ)을 선택하세요."
+                                   Style="{StaticResource NalaApps.CaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0" />
                     </StackPanel>
 
-                    <!-- === 압축파일 열기 모드 === -->
-                    <Grid Grid.Row="1" Margin="20,14,20,18" Visibility="{Binding IsOpenMode, Converter={StaticResource BooleanToVisibility}}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="압축파일 열기" Style="{StaticResource NalaApps.SecondaryButton}" Click="OnOpenArchiveClick" />
-                            <TextBlock Text="{Binding CurrentArchivePath}" Style="{StaticResource NalaApps.CaptionText}"
-                                       VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="420" />
-                        </StackPanel>
-
-                        <!-- 항목 필터 -->
-                        <Grid Grid.Row="1" Margin="0,0,0,10">
-                            <TextBox x:Name="FilterBox" Text="{Binding EntryFilter, UpdateSourceTrigger=PropertyChanged}"
-                                     MinHeight="34" Padding="9,4" Margin="0,0,150,0"
-                                     BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
-                                     Background="{StaticResource NalaApps.Brush.Surface}" />
-                            <TextBlock Text="이름으로 찾기" Style="{StaticResource NalaApps.CaptionText}"
-                                       VerticalAlignment="Center" Margin="156,0,0,0" />
-                        </Grid>
-
-                        <!-- 항목 목록 -->
-                        <Border Grid.Row="2" Style="{StaticResource NalaApps.PreviewSurface}" Padding="0">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding VisibleEntries}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="10,7">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Width="22" Height="22" CornerRadius="6" Background="#EEF3FF" Margin="0,0,9,0">
-                                                    <TextBlock Text="Z" FontSize="9" FontWeight="Bold" Foreground="{StaticResource NalaApps.Brush.Primary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="{Binding Path}" FontSize="12"
-                                                           Foreground="{StaticResource NalaApps.Brush.Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="2" FontSize="10" Foreground="{StaticResource NalaApps.Brush.TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </Border>
-
-                        <!-- 해제 실행 -->
-                        <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                            <TextBlock Text="풀到哪里" Style="{StaticResource EoingZip.FieldLabel}" />
-                            <ComboBox x:Name="ExtractTargetBox" MinHeight="34" Margin="0,0,0,10"
-                                      SelectedValue="{Binding ExtractTarget}" SelectedValuePath="Tag">
-                                <ComboBoxItem Content="스마트 풀기" Tag="Smart" />
-                                <ComboBoxItem Content="여기에 풀기" Tag="Here" />
-                                <ComboBoxItem Content="압축파일 이름 폴더에 풀기" Tag="FolderNamed" />
-                                <ComboBoxItem Content="다른 위치에 풀기…" Tag="Other" />
-                            </ComboBox>
-                            <Button Content="압축파일 풀기" Style="{StaticResource NalaApps.PrimaryButton}"
-                                    MinWidth="150" HorizontalAlignment="Left" Click="OnExtractClick" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- === 새로 압축하기 모드 === -->
-                    <Grid Grid.Row="1" Margin="20,14,20,18" Visibility="{Binding IsCreateMode, Converter={StaticResource BooleanToVisibility}}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="파일 추가" Style="{StaticResource NalaApps.SecondaryButton}" Click="OnAddFilesClick" />
-                            <Button Content="폴더 추가" Style="{StaticResource NalaApps.SecondaryButton}" Margin="8,0,0,0" Click="OnAddFolderClick" />
-                            <TextBlock Text="{Binding NewArchiveSources.Count, StringFormat='선택 {0}개'}"
-                                       Style="{StaticResource NalaApps.CaptionText}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                        </StackPanel>
-
-                        <!-- 선택 목록 -->
-                        <Border Grid.Row="2" Style="{StaticResource NalaApps.PreviewSurface}">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding NewArchiveSources}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="10,7">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding}" FontSize="12"
-                                                           Foreground="{StaticResource NalaApps.Brush.Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                <Button Grid.Column="1" Content="제거" Style="{StaticResource NalaApps.SecondaryButton}"
-                                                        MinWidth="56" MinHeight="28" Padding="8,2" FontSize="11" Margin="8,0,0,0"
-                                                        Click="OnRemoveSourceClick" CommandParameter="{Binding}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </Border>
-
-                        <!-- 압축 설정 -->
-                        <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="압축파일 이름" Style="{StaticResource EoingZip.FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                <TextBox Grid.Column="1" Text="{Binding NewArchiveName}" MinHeight="34" Padding="9,4"
-                                         BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
-                                         Background="{StaticResource NalaApps.Brush.Surface}" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="형식" Style="{StaticResource EoingZip.FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                <ComboBox Grid.Column="1" x:Name="FormatBox" MinHeight="34"
-                                          SelectedValue="{Binding NewArchiveFormat}" SelectedValuePath="Tag">
-                                    <ComboBoxItem Content="ZIP (.zip)" Tag="Zip" />
-                                    <ComboBoxItem Content="7z (.7z)" Tag="SevenZip" />
+                    <!-- 하단 빠른 풀기 바 -->
+                    <Border Grid.Row="1" Background="#F8FAFD" BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,1,0,0" Padding="12,8">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="압축파일 풀기" Style="{StaticResource NalaApps.PrimaryButton}"
+                                    MinWidth="136" MinHeight="34" Click="OnExtractClick" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="풀 위치:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource NalaApps.Brush.TextStrong}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox x:Name="ExtractTargetBox" MinWidth="260" MinHeight="32"
+                                          SelectedValue="{Binding ExtractTarget}" SelectedValuePath="Tag">
+                                    <ComboBoxItem Content="스마트 풀기 (자동 폴더 정리)" Tag="Smart" />
+                                    <ComboBoxItem Content="여기에 풀기" Tag="Here" />
+                                    <ComboBoxItem Content="압축파일 이름 폴더에 풀기" Tag="FolderNamed" />
+                                    <ComboBoxItem Content="다른 위치에 풀기…" Tag="Other" />
                                 </ComboBox>
-                            </Grid>
-                            <Button Content="압축 만들기" Style="{StaticResource NalaApps.PrimaryButton}"
-                                    MinWidth="150" HorizontalAlignment="Left" Click="OnCreateArchiveClick" />
-                        </StackPanel>
-                    </Grid>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                 </Grid>
             </Border>
 
-            <!-- 우측: 공통 설정 + 작업 대기열 -->
-            <StackPanel Grid.Column="1" Margin="18,0,0,0">
+            <!-- === 새로 압축하기 모드: 심플 목록 + 하단 설정 바 === -->
+            <Border Background="{StaticResource NalaApps.Brush.Surface}"
+                    BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
+                    CornerRadius="8"
+                    Visibility="{Binding IsCreateMode, Converter={StaticResource BooleanToVisibility}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <!-- 대상 위치 -->
-                <TextBlock Text="저장 위치" Style="{StaticResource EoingZip.FieldLabel}" />
-                <DockPanel Margin="0,0,0,12">
-                    <Button Content="변경" DockPanel.Dock="Right" AutomationProperties.Name="저장 위치 변경"
-                            Style="{StaticResource NalaApps.SecondaryButton}" MinWidth="64" Margin="8,0,0,0"
-                            Click="OnChangeDestinationClick" />
-                    <TextBlock Text="{Binding DestinationFolder, TargetNullValue='원본과 동일'}"
-                               Style="{StaticResource NalaApps.CaptionText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </DockPanel>
-
-                <Border Height="1" Background="{StaticResource NalaApps.Brush.Border}" Margin="0,0,0,12" />
-
-                <!-- 암호 -->
-                <TextBlock Text="암호" Style="{StaticResource EoingZip.FieldLabel}" />
-                <PasswordBox x:Name="PasswordBox" PasswordChanged="OnPasswordChanged" MinHeight="34"
-                             Padding="9,4" Margin="0,0,0,6"
-                             BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1"
-                             Background="{StaticResource NalaApps.Brush.ControlGradient}"
-                             Foreground="{StaticResource NalaApps.Brush.Text}" />
-                <CheckBox Content="이번 작업에만 같은 암호 사용" IsChecked="{Binding ReusePasswordForBundle}"
-                          FontSize="11" Foreground="{StaticResource NalaApps.Brush.Text}" Margin="0,0,0,12" />
-
-                <Border Height="1" Background="{StaticResource NalaApps.Brush.Border}" Margin="0,0,0,12" />
-
-                <!-- 작업 대기열 -->
-                <TextBlock Text="작업 대기열" Style="{StaticResource NalaApps.SectionTitle}" Margin="0,0,0,8" />
-                <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Jobs}">
-                        <ItemsControl.ItemTemplate>
+                    <ListBox Grid.Row="0" ItemsSource="{Binding NewArchiveSources}" BorderThickness="0"
+                             Background="Transparent" Padding="6"
+                             Visibility="{Binding HasSources, Converter={StaticResource BooleanToVisibility}}">
+                        <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border Style="{StaticResource NalaApps.FileCard}" Margin="0,0,0,6">
-                                    <Grid Height="52">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Width="28" Height="28" CornerRadius="8" Background="#FFF0F1" Margin="0,0,10,0">
-                                            <TextBlock Text="Z" FontSize="9" FontWeight="Bold" Foreground="#C9363E" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource NalaApps.Brush.TextStrong}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Status}" FontSize="9" Foreground="{StaticResource NalaApps.Brush.TextMuted}" Margin="0,1,0,0" />
-                                            <TextBlock Text="{Binding ErrorMessage}" FontSize="9" Foreground="{StaticResource NalaApps.Brush.Danger}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                        <Button Grid.Column="2" Content="취소" Style="{StaticResource NalaApps.SecondaryButton}"
-                                                MinWidth="58" MinHeight="30" Padding="8,2" FontSize="11" Margin="6,0,0,0"
-                                                Click="OnCancelJobClick" CommandParameter="{Binding Id}" />
-                                    </Grid>
-                                </Border>
+                                <DockPanel Margin="4,3">
+                                    <Button DockPanel.Dock="Right" Content="제거" Style="{StaticResource NalaApps.SecondaryButton}"
+                                            MinWidth="52" MinHeight="26" Padding="8,2" FontSize="11"
+                                            Click="OnRemoveSourceClick" CommandParameter="{Binding}" />
+                                    <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{StaticResource NalaApps.Brush.Text}" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
-                <Border Height="1" Background="{StaticResource NalaApps.Brush.Border}" Margin="0,12" />
+                    <!-- 빈 화면 드롭존 안내 -->
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding HasNoSources, Converter={StaticResource BooleanToVisibility}}">
+                        <TextBlock Text="압축할 파일이나 폴더를 여기에 끌어다 놓으세요" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{StaticResource NalaApps.Brush.TextStrong}" HorizontalAlignment="Center" />
+                        <TextBlock Text="상단 [파일] / [폴더] 버튼으로 추가한 뒤 아래에서 압축 만들기를 누르세요."
+                                   Style="{StaticResource NalaApps.CaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                    </StackPanel>
 
-                <!-- 업데이트 -->
-                <TextBlock Text="업데이트" Style="{StaticResource NalaApps.SectionTitle}" Margin="0,0,0,8" />
-                <StackPanel>
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock FontSize="11" Foreground="{StaticResource NalaApps.Brush.Text}">
-                                <Run Text="현재 " /><Run Text="{Binding CurrentVersionText, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding UpdateStateText, Mode=OneWay}" />
-                            </TextBlock>
-                            <TextBlock Text="{Binding UpdateMessage}" FontSize="10" Foreground="{StaticResource NalaApps.Brush.TextMuted}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="확인" Style="{StaticResource NalaApps.SecondaryButton}"
-                                MinWidth="62" MinHeight="30" Padding="8,2" FontSize="11" Click="OnCheckUpdateClick" />
-                    </Grid>
-                </StackPanel>
-            </StackPanel>
+                    <!-- 하단 압축 실행 바 -->
+                    <Border Grid.Row="1" Background="#F8FAFD" BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,1,0,0" Padding="12,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock DockPanel.Dock="Left" Text="파일명:" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{StaticResource NalaApps.Brush.TextStrong}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox Text="{Binding NewArchiveName}" MinHeight="32" Padding="8,5" VerticalContentAlignment="Center"
+                                         Background="{StaticResource NalaApps.Brush.Surface}"
+                                         BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="1" />
+                            </DockPanel>
+
+                            <ComboBox Grid.Column="1" x:Name="FormatBox" MinHeight="32" Margin="0,0,6,0"
+                                      SelectedValue="{Binding NewArchiveFormat}" SelectedValuePath="Tag">
+                                <ComboBoxItem Content="ZIP (.zip)" Tag="Zip" />
+                                <ComboBoxItem Content="7z (.7z)" Tag="SevenZip" />
+                            </ComboBox>
+
+                            <ComboBox Grid.Column="2" x:Name="LevelBox" MinHeight="32" Margin="0,0,6,0"
+                                      SelectedValue="{Binding CompressionLevel}" SelectedValuePath="Tag">
+                                <ComboBoxItem Content="빠르게" Tag="Fast" />
+                                <ComboBoxItem Content="보통" Tag="Normal" />
+                                <ComboBoxItem Content="최대" Tag="Maximum" />
+                            </ComboBox>
+
+                            <ComboBox Grid.Column="3" x:Name="SplitBox" MinHeight="32" Margin="0,0,10,0" SelectedIndex="0" SelectionChanged="OnSplitLimitChanged">
+                                <ComboBoxItem Content="분할 안 함" Tag="0" />
+                                <ComboBoxItem Content="독립 ZIP 10MB" Tag="10" />
+                                <ComboBoxItem Content="독립 ZIP 25MB" Tag="25" />
+                                <ComboBoxItem Content="독립 ZIP 50MB" Tag="50" />
+                                <ComboBoxItem Content="독립 ZIP 100MB" Tag="100" />
+                            </ComboBox>
+
+                            <Button Grid.Column="4" Content="압축 만들기" Style="{StaticResource NalaApps.PrimaryButton}"
+                                    MinWidth="130" MinHeight="34" Click="OnCreateArchiveClick" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
         </Grid>
 
-        <!-- 상태 바 -->
-        <Border Grid.Row="3" Background="{StaticResource NalaApps.Brush.Surface}" BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,1,0,0" Padding="18,7">
-            <TextBlock Text="{Binding StatusText}" Style="{StaticResource NalaApps.CaptionText}" VerticalAlignment="Center" />
+        <!-- 5. 하단 상태바 -->
+        <Border Grid.Row="4" Background="{StaticResource NalaApps.Brush.Surface}"
+                BorderBrush="{StaticResource NalaApps.Brush.Border}" BorderThickness="0,1,0,0"
+                Padding="14,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PasswordStatusText}" Style="{StaticResource NalaApps.CaptionText}" Margin="12,0,0,0" />
+                    <TextBlock Text="·" Style="{StaticResource NalaApps.CaptionText}" Margin="6,0" />
+                    <TextBlock Text="{Binding EngineStatusText}" Style="{StaticResource NalaApps.CaptionText}" />
+                    <TextBlock Text="·" Style="{StaticResource NalaApps.CaptionText}" Margin="6,0" />
+                    <TextBlock Text="{Binding CurrentVersionText, StringFormat='v{0}'}" Style="{StaticResource NalaApps.CaptionText}" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusText}" Style="{StaticResource NalaApps.CaptionText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
         </Border>
     </Grid>
 </Window>

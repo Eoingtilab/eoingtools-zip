@@ -35,7 +35,7 @@ internal static class SevenZipNative
     /// <summary>
     /// 7z.dll이 사용하는 PROPVARIANT. 실제 레이아웃은 공식 소스 CPP/Windows/PropVariant.h 기준.
     /// </summary>
-    [StructLayout(LayoutKind.Explicit)]
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
     internal struct PropVariant
     {
         [FieldOffset(0)] public ushort vt;

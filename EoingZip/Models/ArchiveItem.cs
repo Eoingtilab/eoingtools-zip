@@ -22,4 +22,18 @@ public class ArchiveItem
     public string? OriginalEncoding { get; set; } // CP949, UTF-8 등 의심 인코딩
     public string? SuggestedName { get; set; } // 인코딩 후보 중 제안 이름
     public bool NameNeedsReview { get; set; } // 인코딩 불확실 표시 여부
+
+    public string TypeBadge => IsDirectory ? "폴더" : (IsEncrypted ? "암호" : "파일");
+
+    public string FormattedSize
+    {
+        get
+        {
+            if (IsDirectory) return "폴더";
+            if (UncompressedSize < 1024) return $"{UncompressedSize} B";
+            if (UncompressedSize < 1024 * 1024) return $"{UncompressedSize / 1024.0:F1} KB";
+            if (UncompressedSize < 1024L * 1024 * 1024) return $"{UncompressedSize / (1024.0 * 1024.0):F1} MB";
+            return $"{UncompressedSize / (1024.0 * 1024.0 * 1024.0):F2} GB";
+        }
+    }
 }

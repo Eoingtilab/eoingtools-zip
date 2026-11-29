@@ -84,8 +84,20 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public string? CurrentArchivePath
     {
         get => _currentArchivePath;
-        set { _currentArchivePath = value; OnPropertyChanged(); }
+        set
+        {
+            _currentArchivePath = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasArchive));
+            OnPropertyChanged(nameof(HasNoArchive));
+        }
     }
+
+    public bool HasArchive => !string.IsNullOrEmpty(CurrentArchivePath);
+    public bool HasNoArchive => !HasArchive;
+    public bool HasSources => NewArchiveSources.Count > 0;
+    public bool HasNoSources => !HasSources;
+    public string EngineStatusText => _archiveEngine.EngineDescription;
 
     /// <summary>현재 압축파일 내부의 탐색 위치(폴더 경로).</summary>
     private string _currentFolder = string.Empty;
@@ -137,6 +149,12 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set
         {
             _selectedPreset = value;
+            if (value != null)
+            {
+                NewArchiveFormat = string.Equals(value.Format, "7z", StringComparison.OrdinalIgnoreCase)
+                    ? ArchiveFormat.SevenZip
+                    : ArchiveFormat.Zip;
+            }
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsPresetSelected));
             OnPropertyChanged(nameof(SelectedPresetNote));
@@ -151,8 +169,17 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public string? Password
     {
         get => _password;
-        set { _password = value; OnPropertyChanged(); }
+        set
+        {
+            _password = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasPassword));
+            OnPropertyChanged(nameof(PasswordStatusText));
+        }
     }
+
+    public bool HasPassword => !string.IsNullOrEmpty(Password);
+    public string PasswordStatusText => HasPassword ? "암호 설정됨" : "암호 없음";
 
     private bool _reusePasswordForBundle;
     public bool ReusePasswordForBundle
@@ -244,6 +271,20 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set { _isUpdateBusy = value; OnPropertyChanged(); }
     }
 
+    private string? _preparedUpdatePath;
+    public string? PreparedUpdatePath
+    {
+        get => _preparedUpdatePath;
+        set
+        {
+            _preparedUpdatePath = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasPreparedUpdate));
+        }
+    }
+
+    public bool HasPreparedUpdate => !string.IsNullOrEmpty(PreparedUpdatePath) && File.Exists(PreparedUpdatePath);
+
     private readonly UpdateService _updateService;
 
     /// <summary>업데이트를 확인합니다. 오프라인이어도 압축·해제에는 영향이 없습니다.</summary>
@@ -297,13 +338,52 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             var prepared = await _updateService.PrepareAsync(manifest, ct);
             if (prepared.Prepared)
             {
-                UpdateMessage = "다운로드와 검증을 완료했습니다. 파일 교체는 앱을 닫은 뒤 진행됩니다.";
+                PreparedUpdatePath = prepared.PackagePath;
+                UpdateMessage = "다운로드와 검증을 완료했습니다. '업데이트 설치'를 누르면 적용됩니다.";
             }
         }
         catch (Exception ex)
         {
             UpdateMessage = $"업데이트 준비에 실패했습니다: {ex.Message}";
         }
+    }
+
+    public bool ApplyPreparedUpdate()
+    {
+        if (!HasPreparedUpdate || string.IsNullOrEmpty(PreparedUpdatePath))
+            return false;
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = PreparedUpdatePath,
+            UseShellExecute = true
+        });
+        return true;
+    }
+
+    public void OpenLatestResultFolder()
+    {
+        var latest = Jobs.LastOrDefault(j => !string.IsNullOrEmpty(j.OutputFolder) && Directory.Exists(j.OutputFolder));
+        if (latest != null)
+        {
+            OpenResultFolder(latest);
+            return;
+        }
+        if (!string.IsNullOrEmpty(DestinationFolder) && Directory.Exists(DestinationFolder))
+        {
+            Process.Start(new ProcessStartInfo { FileName = DestinationFolder, UseShellExecute = true });
+            return;
+        }
+        StatusText = "열 수 있는 최근 결과 폴더가 없습니다.";
+    }
+
+    public void ClearCompletedJobs()
+    {
+        var toRemove = Jobs.Where(j => j.Status == JobStatus.Completed || j.Status == JobStatus.Failed).ToList();
+        foreach (var j in toRemove)
+            Jobs.Remove(j);
+        SaveRecentJobs();
+        StatusText = "완료된 작업 기록을 비웠습니다.";
     }
 
     public MainViewModel()
@@ -380,6 +460,37 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(VisibleEntries));
     }
 
+    public void ClearCurrentArchive()
+    {
+        CurrentArchivePath = null;
+        CurrentFolder = string.Empty;
+        EntryFilter = string.Empty;
+        CurrentEntries.Clear();
+        OnPropertyChanged(nameof(VisibleEntries));
+        StatusText = "압축파일을 열거나 새로 만들 대상을 추가하세요.";
+    }
+
+    public async Task<(bool Ok, string Error)> TestCurrentArchiveAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath))
+            return (false, "검사할 압축파일을 먼저 열어 주세요.");
+
+        IsBusy = true;
+        StatusText = "무결성 검사 중...";
+        try
+        {
+            var result = await _archiveEngine.TestIntegrityAsync(CurrentArchivePath, Password, ct);
+            StatusText = result.Ok
+                ? "무결성 검사 통과: 손상된 항목이 없습니다."
+                : $"무결성 검사 실패: {result.Error}";
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     // ------------------------------------------------------------------
     // 새로 압축하기
     // ------------------------------------------------------------------
@@ -391,13 +502,25 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             if (NewArchiveSources.Contains(path)) continue;
             NewArchiveSources.Add(path);
         }
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(HasNoSources));
         StatusText = $"{NewArchiveSources.Count}개 항목으로 새 압축파일을 만듭니다.";
     }
 
     public void RemoveNewArchiveSource(string path)
     {
         NewArchiveSources.Remove(path);
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(HasNoSources));
         StatusText = $"{NewArchiveSources.Count}개 항목으로 새 압축파일을 만듭니다.";
+    }
+
+    public void ClearNewArchiveSources()
+    {
+        NewArchiveSources.Clear();
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(HasNoSources));
+        StatusText = "압축할 대상 목록을 비웠습니다.";
     }
 
     // ------------------------------------------------------------------
@@ -429,20 +552,39 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private string ResolveExtractDestination()
     {
-        if (!string.IsNullOrEmpty(DestinationFolder))
-            return DestinationFolder!;
+        var baseFolder = !string.IsNullOrEmpty(DestinationFolder)
+            ? DestinationFolder!
+            : Path.GetDirectoryName(CurrentArchivePath ?? string.Empty) ?? string.Empty;
 
-        // 기본은 압축파일과 같은 폴더
-        var archiveFolder = Path.GetDirectoryName(CurrentArchivePath ?? string.Empty) ?? string.Empty;
+        var archiveName = Path.GetFileNameWithoutExtension(CurrentArchivePath ?? "archive");
 
         return ExtractTarget switch
         {
-            ExtractTarget.Smart => archiveFolder,
-            ExtractTarget.Here => archiveFolder,
-            ExtractTarget.FolderNamed => Path.Combine(archiveFolder,
-                Path.GetFileNameWithoutExtension(CurrentArchivePath ?? "archive")),
-            _ => archiveFolder
+            ExtractTarget.Smart => ResolveSmartDestination(baseFolder, archiveName),
+            ExtractTarget.Here => baseFolder,
+            ExtractTarget.FolderNamed => Path.Combine(baseFolder, archiveName),
+            _ => baseFolder
         };
+    }
+
+    private string ResolveSmartDestination(string baseFolder, string archiveName)
+    {
+        var topLevelNames = CurrentEntries
+            .Select(e => e.FullPath.Replace('\\', '/').Trim('/'))
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Select(p =>
+            {
+                var idx = p.IndexOf('/');
+                return idx >= 0 ? p[..idx] : p;
+            })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(2)
+            .ToList();
+
+        // 최상위 항목이 단일 폴더(또는 단일 항목)이면 바로 풀고, 여러 개면 새 폴더를 만들어 푼다.
+        return topLevelNames.Count <= 1
+            ? baseFolder
+            : Path.Combine(baseFolder, archiveName);
     }
 
     public async Task ExecuteCreateArchiveAsync(CancellationToken ct)
@@ -456,6 +598,23 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var folder = string.IsNullOrEmpty(DestinationFolder)
             ? Path.GetDirectoryName(NewArchiveSources[0]) ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
             : DestinationFolder!;
+
+        if (SplitSizeLimit > 0 && NewArchiveFormat == ArchiveFormat.Zip)
+        {
+            var splitJob = new CompressionJob
+            {
+                Name = $"{(string.IsNullOrWhiteSpace(NewArchiveName) ? "나눠담기" : NewArchiveName.Trim())} (분할 ZIP)",
+                Type = JobType.SplitZip,
+                SourcePaths = NewArchiveSources.ToList(),
+                DestinationPath = folder,
+                Password = Password,
+                ReusePasswordForBundle = ReusePasswordForBundle
+            };
+
+            _queueService.Enqueue(splitJob);
+            await ExecuteJobAsync(splitJob, ct);
+            return;
+        }
 
         var extension = NewArchiveFormat == ArchiveFormat.SevenZip ? "7z" : "zip";
         var safeName = string.IsNullOrWhiteSpace(NewArchiveName) ? "새 압축파일" : NewArchiveName.Trim();

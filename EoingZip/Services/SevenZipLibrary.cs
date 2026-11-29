@@ -35,15 +35,23 @@ internal sealed class SevenZipLibrary
 
     private static string FindLibraryPath()
     {
-        var appDir = AppContext.BaseDirectory;
-
-        foreach (var candidate in new[]
-                 {
-                     Path.Combine(appDir, "7z.dll"),
-                     Path.Combine(appDir, "7zip", "7z.dll")
-                 })
+        var dirs = new[]
         {
-            if (File.Exists(candidate)) return candidate;
+            AppContext.BaseDirectory,
+            Path.GetDirectoryName(typeof(SevenZipLibrary).Assembly.Location) ?? string.Empty
+        };
+
+        foreach (var dir in dirs)
+        {
+            if (string.IsNullOrEmpty(dir)) continue;
+            foreach (var candidate in new[]
+                     {
+                         Path.Combine(dir, "7z.dll"),
+                         Path.Combine(dir, "7zip", "7z.dll")
+                     })
+            {
+                if (File.Exists(candidate)) return candidate;
+            }
         }
 
         return "7z.dll";
@@ -58,8 +66,27 @@ internal sealed class SevenZipLibrary
     public List<ArchiveEntry> ListEntries(string archivePath, CancellationToken ct)
     {
         var result = new List<ArchiveEntry>();
-        Run(archivePath, null, SevenZipNative.AskMode.Ask,
-            (index, entry) => { result.Add(entry); return null; }, ct, out _, out _);
+        var archive = OpenArchive(archivePath, null, out var openError);
+        if (archive == null)
+        {
+            if (!string.IsNullOrEmpty(openError))
+                throw new InvalidOperationException(openError);
+            return result;
+        }
+
+        try
+        {
+            archive.GetNumberOfItems(out var count);
+            for (uint i = 0; i < count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                result.Add(ReadEntry(archive, i));
+            }
+        }
+        finally
+        {
+            try { archive.Close(); } catch { /* 무시 */ }
+        }
         return result;
     }
 
@@ -68,15 +95,10 @@ internal sealed class SevenZipLibrary
     /// </summary>
     public bool TestIntegrity(string archivePath, string? password, CancellationToken ct, out string error)
     {
-        var failures = 0;
         Run(archivePath, password, SevenZipNative.AskMode.Test,
-            (index, entry) =>
-            {
-                if (!entry.IsDirectory) failures++;
-                return null;
-            }, ct, out var operationResult, out error);
+            (index, entry) => null, ct, out var operationResult, out error);
 
-        return failures == 0 && operationResult == SevenZipNative.S_OK;
+        return operationResult == SevenZipNative.S_OK;
     }
 
     /// <summary>
@@ -253,7 +275,7 @@ internal sealed class SevenZipLibrary
             var sink = new ArchiveExtractCallback(callback, crypto);
 
             IntPtr indices = IntPtr.Zero;
-            uint count = 0;
+            uint count = uint.MaxValue;
             try
             {
                 if (selectedIndices != null && selectedIndices.Count > 0)
@@ -297,59 +319,49 @@ internal sealed class SevenZipLibrary
     private IInArchive? OpenArchive(string archivePath, string? password, out string error)
     {
         error = string.Empty;
-
         var iid = typeof(IInArchive).GUID;
 
-        object? archiveObject = null;
+        var isSevenZip = string.Equals(
+            Path.GetExtension(archivePath), ".7z", StringComparison.OrdinalIgnoreCase);
 
-        // 형식에 맞는 핸들러 CLSID로 시도한다. (공식 소스 RegisterArc.h의 형식 ID 기준)
-        var candidates = new[]
-        {
-            SevenZipClsid.ZipHandler,
-            SevenZipClsid.SevenZipHandler
-        };
+        var candidates = isSevenZip
+            ? new[] { SevenZipClsid.SevenZipHandler, SevenZipClsid.ZipHandler }
+            : new[] { SevenZipClsid.ZipHandler, SevenZipClsid.SevenZipHandler };
 
-        var hr = -1;
         foreach (var candidate in candidates)
         {
             var clsid = candidate;
-            archiveObject = null;
-            hr = NativeMethods.CreateObject(ref clsid, ref iid, out archiveObject);
-            if (hr == 0 && archiveObject != null) break;
-        }
-
-        if (hr != 0 || archiveObject == null)
-        {
-            error = $"압축 엔진 초기화에 실패했습니다. (HRESULT=0x{hr:X8})";
-            return null;
-        }
-
-        var archive = (IInArchive)archiveObject;
-
-        try
-        {
-            var stream = new FileInStream(File.OpenRead(archivePath));
-            var openCallback = new OpenCallback(password);
-
-            var hrOpen = archive.Open(stream, IntPtr.Zero, openCallback);
-            GC.KeepAlive(openCallback);
-            GC.KeepAlive(stream);
-
-            if (hrOpen != 0)
+            var hr = NativeMethods.CreateObject(ref clsid, ref iid, out var archiveObject);
+            if (hr != 0 || archiveObject == null)
             {
-                error = $"이 파일은 압축파일로 열 수 없습니다. (HRESULT=0x{hrOpen:X8}, OpenCallback={typeof(IArchiveOpenCallback).GUID}, Password={typeof(ICryptoGetTextPassword2).GUID})";
-                try { archive.Close(); } catch { /* 무시 */ }
-                return null;
+                error = $"압축 엔진 초기화에 실패했습니다. (HRESULT=0x{hr:X8})";
+                continue;
             }
 
-            return archive;
+            var archive = (IInArchive)archiveObject;
+            try
+            {
+                var stream = new FileInStream(File.OpenRead(archivePath));
+                var openCallback = new OpenCallback(password);
+
+                var hrOpen = archive.Open(stream, IntPtr.Zero, openCallback);
+                GC.KeepAlive(openCallback);
+                GC.KeepAlive(stream);
+
+                if (hrOpen == 0)
+                    return archive;
+
+                error = $"이 파일은 압축파일로 열 수 없습니다. (HRESULT=0x{hrOpen:X8})";
+                try { archive.Close(); } catch { /* 무시 */ }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                try { archive.Close(); } catch { /* 무시 */ }
+            }
         }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-            try { archive.Close(); } catch { /* 무시 */ }
-            return null;
-        }
+
+        return null;
     }
 
     /// <summary>
@@ -432,17 +444,9 @@ internal sealed class SevenZipLibrary
         try
         {
             if (archive.GetProperty(index, propId, out variant) != 0) return DateTime.MinValue;
-            if (variant.vt != 64 || variant.pointerValue == IntPtr.Zero) return DateTime.MinValue;
+            if (variant.vt != 64 || variant.longValue <= 0) return DateTime.MinValue;
 
-            var fileTime = Marshal.PtrToStructure<System.Runtime.InteropServices.ComTypes.FILETIME>(variant.pointerValue);
-            try
-            {
-                return DateTime.FromFileTimeUtc(fileTime.dwHighDateTime << 32 | fileTime.dwLowDateTime).ToLocalTime();
-            }
-            catch
-            {
-                return DateTime.MinValue;
-            }
+            return DateTime.FromFileTimeUtc(variant.longValue).ToLocalTime();
         }
         catch
         {
@@ -470,5 +474,159 @@ internal sealed class SevenZipLibrary
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// 7z.dll COM(IOutArchive)을 통해 압축파일을 생성합니다.
+    /// 암호는 ICryptoGetTextPassword2 BSTR 콜백으로만 전달되어 명령줄에 노출되지 않습니다.
+    /// </summary>
+    public void CreateArchive(
+        IReadOnlyList<string> sourcePaths,
+        string outputArchivePath,
+        string? password,
+        CompressionLevel level,
+        Action<string>? onFileStart,
+        Action<long>? onBytesProcessed,
+        CancellationToken ct)
+    {
+        var isSevenZip = string.Equals(
+            Path.GetExtension(outputArchivePath), ".7z", StringComparison.OrdinalIgnoreCase);
+
+        var clsid = isSevenZip ? SevenZipClsid.SevenZipHandler : SevenZipClsid.ZipHandler;
+        var iid = typeof(IOutArchive).GUID;
+
+        var hr = NativeMethods.CreateObject(ref clsid, ref iid, out var obj);
+        if (hr != 0 || obj is not IOutArchive outArchive)
+            throw new InvalidOperationException($"압축 생성 엔진 초기화에 실패했습니다. (HRESULT=0x{hr:X8})");
+
+        var entries = CollectCompressEntries(sourcePaths);
+        if (entries.Count == 0)
+            throw new InvalidOperationException("압축할 파일이나 폴더를 찾을 수 없습니다.");
+
+        if (outArchive is ISetProperties setProps)
+        {
+            var levelVal = level switch
+            {
+                CompressionLevel.Fast => 1u,
+                CompressionLevel.Maximum => 9u,
+                _ => 5u
+            };
+            var names = new[] { "x", "mt" };
+            var v0 = new SevenZipNative.PropVariant { vt = 19, uintValue = levelVal }; // VT_UI4
+            var v1 = new SevenZipNative.PropVariant { vt = 11, intValue = -1 };       // VT_BOOL TRUE
+            var propSize = Marshal.SizeOf<SevenZipNative.PropVariant>();
+            var valuesPtr = Marshal.AllocHGlobal(propSize * 2);
+            try
+            {
+                Marshal.Copy(new byte[propSize * 2], 0, valuesPtr, propSize * 2);
+                Marshal.StructureToPtr(v0, valuesPtr, false);
+                Marshal.StructureToPtr(v1, valuesPtr + propSize, false);
+                setProps.SetProperties(names, valuesPtr, 2);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(valuesPtr);
+            }
+        }
+
+        var parentDir = Path.GetDirectoryName(outputArchivePath);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        var tempPath = outputArchivePath + ".eoingtmp";
+        try
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+
+            using (var outStream = new FileOutStream(tempPath))
+            using (var callback = new ArchiveUpdateCallback(entries, password, onFileStart, onBytesProcessed, ct))
+            {
+                var result = outArchive.UpdateItems(outStream, (uint)entries.Count, callback);
+                GC.KeepAlive(callback);
+
+                if (result != SevenZipNative.S_OK)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    throw new InvalidOperationException(SevenZipNative.GetLastErrorText(result));
+                }
+            }
+
+            File.Move(tempPath, outputArchivePath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* 무시 */ }
+            throw;
+        }
+    }
+
+    private static List<CompressEntry> CollectCompressEntries(IReadOnlyList<string> sourcePaths)
+    {
+        var entries = new List<CompressEntry>();
+        foreach (var rawPath in sourcePaths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) continue;
+
+            if (File.Exists(rawPath))
+            {
+                var fi = new FileInfo(rawPath);
+                entries.Add(new CompressEntry
+                {
+                    FullPath = fi.FullName,
+                    ArchivePath = fi.Name,
+                    IsDirectory = false,
+                    Size = fi.Length,
+                    Attributes = (uint)fi.Attributes,
+                    LastWriteTimeUtc = fi.LastWriteTimeUtc
+                });
+            }
+            else if (Directory.Exists(rawPath))
+            {
+                var rootInfo = new DirectoryInfo(rawPath.TrimEnd('\\', '/'));
+                var rootName = rootInfo.Name;
+                var baseLen = rootInfo.FullName.Length;
+
+                entries.Add(new CompressEntry
+                {
+                    FullPath = rootInfo.FullName,
+                    ArchivePath = rootName,
+                    IsDirectory = true,
+                    Size = 0,
+                    Attributes = (uint)rootInfo.Attributes,
+                    LastWriteTimeUtc = rootInfo.LastWriteTimeUtc
+                });
+
+                foreach (var dir in Directory.EnumerateDirectories(rootInfo.FullName, "*", SearchOption.AllDirectories))
+                {
+                    var di = new DirectoryInfo(dir);
+                    var rel = Path.Combine(rootName, di.FullName[baseLen..].TrimStart('\\', '/'));
+                    entries.Add(new CompressEntry
+                    {
+                        FullPath = di.FullName,
+                        ArchivePath = rel,
+                        IsDirectory = true,
+                        Size = 0,
+                        Attributes = (uint)di.Attributes,
+                        LastWriteTimeUtc = di.LastWriteTimeUtc
+                    });
+                }
+
+                foreach (var file in Directory.EnumerateFiles(rootInfo.FullName, "*", SearchOption.AllDirectories))
+                {
+                    var fi = new FileInfo(file);
+                    var rel = Path.Combine(rootName, fi.FullName[baseLen..].TrimStart('\\', '/'));
+                    entries.Add(new CompressEntry
+                    {
+                        FullPath = fi.FullName,
+                        ArchivePath = rel,
+                        IsDirectory = false,
+                        Size = fi.Length,
+                        Attributes = (uint)fi.Attributes,
+                        LastWriteTimeUtc = fi.LastWriteTimeUtc
+                    });
+                }
+            }
+        }
+        return entries;
     }
 }

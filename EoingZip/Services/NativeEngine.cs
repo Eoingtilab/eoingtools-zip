@@ -36,8 +36,10 @@ internal static class NativeEngine
         {
             try
             {
-                var probe = Path.Combine(AppContext.BaseDirectory, LibraryName);
-                return File.Exists(probe);
+                if (File.Exists(Path.Combine(AppContext.BaseDirectory, LibraryName)))
+                    return true;
+                var asmDir = Path.GetDirectoryName(typeof(NativeEngine).Assembly.Location);
+                return !string.IsNullOrEmpty(asmDir) && File.Exists(Path.Combine(asmDir, LibraryName));
             }
             catch
             {

@@ -38,15 +38,24 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
     public ArchiveEngine(string? sevenZipPath = null)
     {
         _sevenZipExePath = sevenZipPath ?? FindSevenZipPath();
-        _comLibrary = NativeEngine.IsAvailable ? null : new SevenZipLibrary();
+        _comLibrary = new SevenZipLibrary();
     }
 
     private static string FindSevenZipPath()
     {
-        var appDir = AppContext.BaseDirectory;
-        var localCandidate = Path.Combine(appDir, "7z.exe");
-        if (File.Exists(localCandidate))
-            return localCandidate;
+        var dirs = new[]
+        {
+            AppContext.BaseDirectory,
+            Path.GetDirectoryName(typeof(ArchiveEngine).Assembly.Location) ?? string.Empty
+        };
+
+        foreach (var dir in dirs)
+        {
+            if (string.IsNullOrEmpty(dir)) continue;
+            var localCandidate = Path.Combine(dir, "7z.exe");
+            if (File.Exists(localCandidate))
+                return localCandidate;
+        }
 
         var candidates = new[]
         {
@@ -63,12 +72,16 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
     }
 
     /// <summary>엔진 경로 상태를 사용자에게 알릴 수 있게 노출합니다.</summary>
-    public bool IsEngineAvailable => NativeEngine.IsAvailable || _comLibrary != null;
+    public bool IsEngineAvailable => NativeEngine.IsAvailable || (_comLibrary?.IsAvailable ?? false);
 
     /// <summary>현재 사용 중인 엔진 경로를 설명합니다.</summary>
-    public string EngineDescription => NativeEngine.IsAvailable
-        ? "네이티브 7-Zip 어댑터 (공식 C API)"
-        : "7-Zip 라이브러리 (암호 지원)";
+    public string EngineDescription => (NativeEngine.IsAvailable, _comLibrary?.IsAvailable ?? false) switch
+    {
+        (true, true) => "네이티브 7-Zip 어댑터 + 7z.dll COM 엔진",
+        (true, false) => "네이티브 7-Zip 어댑터 (공식 C API)",
+        (false, true) => "7-Zip 라이브러리 (암호 지원)",
+        _ => "압축 엔진 없음"
+    };
 
     public Task<List<ArchiveItem>> ListArchiveAsync(string archivePath, string? password, CancellationToken ct)
     {
@@ -95,7 +108,7 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
             }
 
             // 2) 7z.dll COM 경로. 암호 필요 아카이브와 그 밖의 컨테이너를 처리한다.
-            if (_comLibrary != null)
+            if (_comLibrary is { IsAvailable: true })
             {
                 var entries = _comLibrary.ListEntries(archivePath, ct);
                 return entries.Select(entry => new ArchiveItem
@@ -156,8 +169,8 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
                 throw new InvalidOperationException(nativeError);
             }
 
-            // 2) 7z.dll COM 경로 (암호 필요)
-            if (_comLibrary != null)
+            // 2) 7z.dll COM 경로 (암호 필요 및 zip 등 기타 컨테이너)
+            if (_comLibrary is { IsAvailable: true })
             {
                 var outcome = _comLibrary.Extract(
                     archivePath, destination, password, null,
@@ -197,9 +210,31 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
+            if (_comLibrary is { IsAvailable: true })
+            {
+                _comLibrary.CreateArchive(
+                    sourcePaths,
+                    outputZipPath,
+                    password,
+                    level,
+                    file => progress?.Report(new CompressProgress { CurrentFile = file }),
+                    bytes => progress?.Report(new CompressProgress { ProcessedBytes = bytes }),
+                    ct);
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(password))
+            {
+                throw new InvalidOperationException(
+                    "암호가 걸린 압축 생성을 위한 7z.dll 엔진을 찾을 수 없습니다.");
+            }
+
+            var isSevenZip = string.Equals(
+                Path.GetExtension(outputZipPath), ".7z", StringComparison.OrdinalIgnoreCase);
+
             var arguments = new List<string>
             {
-                "a", "-tzip", $"\"{outputZipPath}\""
+                "a", isSevenZip ? "-t7z" : "-tzip", "-mmt=on", outputZipPath
             };
 
             arguments.Add(level switch
@@ -209,15 +244,8 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
                 _ => "-mx5"
             });
 
-            if (!string.IsNullOrEmpty(password))
-            {
-                // 암호가 필요하면 CLI 경로는 명령줄 노출이 생기므로 사용하지 않는다.
-                throw new InvalidOperationException(
-                    "암호가 걸린 압축 생성은 현재 지원하지 않습니다. (암호를 명령줄에 노출하지 않기 위한 제한)");
-            }
-
             foreach (var source in sourcePaths)
-                arguments.Add($"\"{source}\"");
+                arguments.Add(source);
 
             RunCli(arguments, ct, line => progress?.Report(new CompressProgress { CurrentFile = line }));
         }, ct);
@@ -251,7 +279,7 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
 
                 if (currentBatchSize + fileSize > maxSizeBytes && currentBatch.Count > 0)
                 {
-                    var zipPath = CreateZipBatch(currentBatch, outputFolder, zipIndex);
+                    var zipPath = CreateZipBatch(currentBatch, outputFolder, zipIndex, password, ct);
                     createdZips.Add(zipPath);
                     progress?.Report(new SplitProgress
                     {
@@ -271,7 +299,7 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
 
             if (currentBatch.Count > 0)
             {
-                var zipPath = CreateZipBatch(currentBatch, outputFolder, zipIndex);
+                var zipPath = CreateZipBatch(currentBatch, outputFolder, zipIndex, password, ct);
                 createdZips.Add(zipPath);
             }
 
@@ -291,15 +319,41 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
         }, ct);
     }
 
-    private string CreateZipBatch(List<string> files, string outputFolder, int index)
+    /// <summary>아카이브 무결성을 검사합니다. 손상되지 않았으면 true를 반환합니다.</summary>
+    public Task<(bool Ok, string Error)> TestIntegrityAsync(string archivePath, string? password, CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (_comLibrary is { IsAvailable: true })
+            {
+                var ok = _comLibrary.TestIntegrity(archivePath, password, ct, out var error);
+                return (ok, error);
+            }
+
+            return (false, "무결성 검사를 수행할 7z.dll 엔진을 찾을 수 없습니다.");
+        }, ct);
+    }
+
+    private string CreateZipBatch(List<string> files, string outputFolder, int index, string? password, CancellationToken ct)
     {
         var zipPath = Path.Combine(outputFolder, $"파일{index:D2}.zip");
 
-        var arguments = new List<string> { "a", "-tzip", $"\"{zipPath}\"", "-mx5" };
-        foreach (var file in files)
-            arguments.Add($"\"{file}\"");
+        if (_comLibrary is { IsAvailable: true })
+        {
+            _comLibrary.CreateArchive(files, zipPath, password, CompressionLevel.Normal, null, null, ct);
+            return zipPath;
+        }
 
-        RunCli(arguments, CancellationToken.None, null);
+        if (!string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("암호가 걸린 분할 압축을 위한 7z.dll 엔진을 찾을 수 없습니다.");
+
+        var arguments = new List<string> { "a", "-tzip", "-mmt=on", zipPath, "-mx5" };
+        foreach (var file in files)
+            arguments.Add(file);
+
+        RunCli(arguments, ct, null);
         return zipPath;
     }
 

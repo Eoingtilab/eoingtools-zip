@@ -14,7 +14,10 @@ namespace EoingZip.Services;
 internal static class NativeMethods
 {
     [DllImport("7z.dll", EntryPoint = "CreateObject")]
-    internal static extern int CreateObject(ref Guid clsid, ref Guid iid, out object outObject);
+    internal static extern int CreateObject(
+        ref Guid clsid,
+        ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out object outObject);
 }
 
 /// <summary>
@@ -25,8 +28,8 @@ internal static class NativeMethods
 /// </summary>
 internal static class SevenZipClsid
 {
-    internal static readonly Guid ZipHandler = new("23170F69-40C1-278A-1000-000110000001");
-    internal static readonly Guid SevenZipHandler = new("23170F69-40C1-278A-1000-000110000000");
+    internal static readonly Guid ZipHandler = new("23170F69-40C1-278A-1000-000110010000");
+    internal static readonly Guid SevenZipHandler = new("23170F69-40C1-278A-1000-000110070000");
 }
 
 /// <summary>COM IUnknown GUID.</summary>
@@ -47,13 +50,13 @@ internal interface IUnknown
 /// </summary>
 internal static class SevenZipIids
 {
-    internal static readonly Guid IInArchive = new("23170F69-40C1-278A-0000-000006000060");
-    internal static readonly Guid IArchiveOpenCallback = new("23170F69-40C1-278A-0000-000006000010");
-    internal static readonly Guid IArchiveExtractCallback = new("23170F69-40C1-278A-0000-000006000020");
-    internal static readonly Guid ICryptoGetTextPassword2 = new("23170F69-40C1-278A-0000-000005000011");
-    internal static readonly Guid ICryptoGetTextPassword = new("23170F69-40C1-278A-0000-000005000010");
-    internal static readonly Guid ISequentialInStream = new("23170F69-40C1-278A-0000-000003000001");
-    internal static readonly Guid ISequentialOutStream = new("23170F69-40C1-278A-0000-000003000002");
+    internal static readonly Guid IInArchive = new("23170F69-40C1-278A-0000-000600600000");
+    internal static readonly Guid IArchiveOpenCallback = new("23170F69-40C1-278A-0000-000600100000");
+    internal static readonly Guid IArchiveExtractCallback = new("23170F69-40C1-278A-0000-000600200000");
+    internal static readonly Guid ICryptoGetTextPassword2 = new("23170F69-40C1-278A-0000-000500110000");
+    internal static readonly Guid ICryptoGetTextPassword = new("23170F69-40C1-278A-0000-000500100000");
+    internal static readonly Guid ISequentialInStream = new("23170F69-40C1-278A-0000-000300010000");
+    internal static readonly Guid ISequentialOutStream = new("23170F69-40C1-278A-0000-000300020000");
 }
 
 /// <summary>
@@ -63,12 +66,12 @@ internal static class SevenZipIids
 ///   GetNumberOfProperties, GetPropertyInfo, GetNumberOfArchiveProperties, GetArchivePropertyInfo
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000006000060")]
+[Guid("23170F69-40C1-278A-0000-000600600000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IInArchive
 {
     [PreserveSig]
-    int Open(ISequentialInStreamImpl stream, IntPtr maxCheckStartPosition, IArchiveOpenCallback openCallback);
+    int Open(IInStreamImpl stream, IntPtr maxCheckStartPosition, IArchiveOpenCallback openCallback);
 
     [PreserveSig]
     int Close();
@@ -103,7 +106,7 @@ internal interface IInArchive
 /// IArchiveOpenCallback vtable: SetTotal(const UInt64*, const UInt64*), SetCompleted(...)
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000006000010")]
+[Guid("23170F69-40C1-278A-0000-000600100000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IArchiveOpenCallback
 {
@@ -121,17 +124,11 @@ internal interface IArchiveOpenCallback
 ///  extractCallback->QueryInterface(IID_ICryptoGetTextPassword, (void **)&amp;getTextPassword))
 /// ICryptoGetTextPassword2(subId 0x11)도 함께 노출해 두 버전 모두 지원한다.
 /// </summary>
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000500100000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface ICryptoGetTextPassword
 {
-    [PreserveSig]
-    int QueryInterface(Guid iid, out IntPtr ppv);
-
-    [PreserveSig]
-    uint AddRef();
-
-    [PreserveSig]
-    uint Release();
-
     /// <summary>암호를 BSTR로 반환한다. 호출자가 SysFreeString로 해제 responsibility을 가진다.</summary>
     [PreserveSig]
     int CryptoGetTextPassword(out IntPtr bstrPassword);
@@ -142,7 +139,7 @@ internal interface ICryptoGetTextPassword
 /// ICryptoGetTextPassword2 vtable: CryptoGetTextPassword2(Int32 *passwordIsDefined, BSTR *password)
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000005000011")]
+[Guid("23170F69-40C1-278A-0000-000500110000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface ICryptoGetTextPassword2
 {
@@ -187,7 +184,7 @@ internal sealed class ExtractionOutcome
 /// 파일을 읽기 위한 7z.dll 입력 스트림.
 /// ISequentialInStream vtable: Read
 /// </summary>
-internal sealed class FileInStream : ISequentialInStreamImpl
+internal sealed class FileInStream : IInStreamImpl, ISequentialInStreamImpl
 {
     private readonly FileStream _stream;
 
@@ -196,11 +193,40 @@ internal sealed class FileInStream : ISequentialInStreamImpl
         _stream = stream;
     }
 
-    public int Read(byte[] data, uint size, out uint processedSize)
+    public int Read(byte[] data, uint size, IntPtr processedSize)
     {
-        processedSize = (uint)_stream.Read(data, 0, (int)size);
+        var read = _stream.Read(data, 0, (int)size);
+        if (processedSize != IntPtr.Zero)
+            Marshal.WriteInt32(processedSize, read);
         return 0;
     }
+
+    public int Seek(long offset, uint seekOrigin, IntPtr newPosition)
+    {
+        var origin = seekOrigin switch
+        {
+            0 => SeekOrigin.Begin,
+            1 => SeekOrigin.Current,
+            2 => SeekOrigin.End,
+            _ => SeekOrigin.Begin
+        };
+        var pos = _stream.Seek(offset, origin);
+        if (newPosition != IntPtr.Zero)
+            Marshal.WriteInt64(newPosition, pos);
+        return 0;
+    }
+}
+
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000300030000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IInStreamImpl
+{
+    [PreserveSig]
+    int Read([Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, IntPtr processedSize);
+
+    [PreserveSig]
+    int Seek(long offset, uint seekOrigin, IntPtr newPosition);
 }
 
 /// <summary>
@@ -209,11 +235,12 @@ internal sealed class FileInStream : ISequentialInStreamImpl
 /// Microsoft 표준 ISequentialInStream GUID와 다르므로 혼동하지 않는다.
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000003000001")]
+[Guid("23170F69-40C1-278A-0000-000300010000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface ISequentialInStreamImpl{
+internal interface ISequentialInStreamImpl
+{
     [PreserveSig]
-    int Read(byte[] data, uint size, out uint processedSize);
+    int Read([Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, IntPtr processedSize);
 }
 
 /// <summary>
@@ -221,12 +248,12 @@ internal interface ISequentialInStreamImpl{
 /// GUID는 7-Zip 고유 값이다 (공식 소스 CPP/7zip/IStream.h: Z7_IFACE_CONSTR_STREAM(ISequentialOutStream, 0x02)).
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000003000002")]
+[Guid("23170F69-40C1-278A-0000-000300020000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface ISequentialOutStream
 {
     [PreserveSig]
-    int Write(byte[] data, uint size, out uint processedSize);
+    int Write([In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, IntPtr processedSize);
 }
 
 /// <summary>
@@ -395,7 +422,7 @@ internal sealed class ExtractCallback
 /// 7z.dll은 항목 암호가 필요하면 이 콜백의 QueryInterface로 ICryptoGetTextPassword2를 요청한다.
 /// </summary>
 [ComImport]
-[Guid("23170F69-40C1-278A-0000-000006000020")]
+[Guid("23170F69-40C1-278A-0000-000600200000")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IArchiveExtractCallbackImpl
 {
@@ -520,21 +547,23 @@ internal sealed class FileSink : ISequentialOutStream
         _onWritten = onWritten;
     }
 
-    public int Write(byte[] data, uint size, out uint writtenSize)
+    public int Write(byte[] data, uint size, IntPtr writtenSize)
     {
         try
         {
             _stream ??= new FileStream(_path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: false);
             _stream.Write(data, 0, (int)size);
             _written += size;
-            writtenSize = size;
+            if (writtenSize != IntPtr.Zero)
+                Marshal.WriteInt32(writtenSize, (int)size);
             _onWritten?.Invoke(_written);
             return 0;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
-            writtenSize = 0;
+            if (writtenSize != IntPtr.Zero)
+                Marshal.WriteInt32(writtenSize, 0);
             return unchecked((int)0x80004005);
         }
     }
@@ -553,5 +582,250 @@ internal sealed class FileSink : ISequentialOutStream
     {
         _stream?.Dispose();
         _stream = null;
+    }
+}
+
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000300040000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IOutStreamImpl
+{
+    [PreserveSig]
+    int Write([MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, IntPtr processedSize);
+
+    [PreserveSig]
+    int Seek(long offset, uint seekOrigin, IntPtr newPosition);
+
+    [PreserveSig]
+    int SetSize(ulong newSize);
+}
+
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000600800000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IArchiveUpdateCallback
+{
+    [PreserveSig]
+    int SetTotal(ulong total);
+
+    [PreserveSig]
+    int SetCompleted(IntPtr completeValue);
+
+    [PreserveSig]
+    int GetUpdateItemInfo(uint index, out int newData, out int newProps, out uint indexInArchive);
+
+    [PreserveSig]
+    int GetProperty(uint index, int propID, IntPtr value);
+
+    [PreserveSig]
+    int GetStream(uint index, out ISequentialInStreamImpl? inStream);
+
+    [PreserveSig]
+    int SetOperationResult(int operationResult);
+}
+
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000600A00000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IOutArchive
+{
+    [PreserveSig]
+    int UpdateItems(IOutStreamImpl outStream, uint numItems, IArchiveUpdateCallback updateCallback);
+
+    [PreserveSig]
+    int GetFileTimeType(out uint type);
+}
+
+[ComImport]
+[Guid("23170F69-40C1-278A-0000-000600030000")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ISetProperties
+{
+    [PreserveSig]
+    int SetProperties(
+        [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr, SizeParamIndex = 2)] string[] names,
+        IntPtr values,
+        uint numProps);
+}
+
+internal sealed class CompressEntry
+{
+    public string FullPath { get; init; } = string.Empty;
+    public string ArchivePath { get; init; } = string.Empty;
+    public bool IsDirectory { get; init; }
+    public long Size { get; init; }
+    public uint Attributes { get; init; }
+    public DateTime LastWriteTimeUtc { get; init; }
+}
+
+internal sealed class FileOutStream : IOutStreamImpl, ISequentialOutStream, IDisposable
+{
+    private readonly FileStream _stream;
+
+    public FileOutStream(string path)
+    {
+        _stream = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 128 * 1024, useAsync: false);
+    }
+
+    public int Write(byte[] data, uint size, IntPtr processedSize)
+    {
+        _stream.Write(data, 0, (int)size);
+        if (processedSize != IntPtr.Zero)
+            Marshal.WriteInt32(processedSize, (int)size);
+        return 0;
+    }
+
+    public int Seek(long offset, uint seekOrigin, IntPtr newPosition)
+    {
+        var origin = seekOrigin switch
+        {
+            0 => SeekOrigin.Begin,
+            1 => SeekOrigin.Current,
+            2 => SeekOrigin.End,
+            _ => SeekOrigin.Begin
+        };
+        var pos = _stream.Seek(offset, origin);
+        if (newPosition != IntPtr.Zero)
+            Marshal.WriteInt64(newPosition, pos);
+        return 0;
+    }
+
+    public int SetSize(ulong newSize)
+    {
+        _stream.SetLength((long)newSize);
+        return 0;
+    }
+
+    public void Dispose() => _stream.Dispose();
+}
+
+internal sealed class ArchiveUpdateCallback : IArchiveUpdateCallback, ICryptoGetTextPassword2, IDisposable
+{
+    private readonly IReadOnlyList<CompressEntry> _entries;
+    private readonly string? _password;
+    private readonly Action<string>? _onFileStart;
+    private readonly Action<long>? _onBytesProcessed;
+    private readonly CancellationToken _ct;
+    private readonly List<FileStream> _openedStreams = new();
+
+    public ArchiveUpdateCallback(
+        IReadOnlyList<CompressEntry> entries,
+        string? password,
+        Action<string>? onFileStart,
+        Action<long>? onBytesProcessed,
+        CancellationToken ct)
+    {
+        _entries = entries;
+        _password = string.IsNullOrEmpty(password) ? null : password;
+        _onFileStart = onFileStart;
+        _onBytesProcessed = onBytesProcessed;
+        _ct = ct;
+    }
+
+    public int SetTotal(ulong total) => 0;
+
+    public int SetCompleted(IntPtr completeValue)
+    {
+        if (_ct.IsCancellationRequested)
+            return SevenZipNative.E_ABORT;
+
+        if (completeValue != IntPtr.Zero)
+        {
+            var bytes = Marshal.ReadInt64(completeValue);
+            _onBytesProcessed?.Invoke(bytes);
+        }
+        return 0;
+    }
+
+    public int GetUpdateItemInfo(uint index, out int newData, out int newProps, out uint indexInArchive)
+    {
+        newData = 1;
+        newProps = 1;
+        indexInArchive = uint.MaxValue;
+        return 0;
+    }
+
+    public int GetProperty(uint index, int propID, IntPtr valuePtr)
+    {
+        if (valuePtr == IntPtr.Zero) return SevenZipNative.E_INVALIDARG;
+        var value = default(SevenZipNative.PropVariant);
+        if (index >= _entries.Count)
+        {
+            Marshal.StructureToPtr(value, valuePtr, false);
+            return SevenZipNative.E_INVALIDARG;
+        }
+
+        var entry = _entries[(int)index];
+        switch (propID)
+        {
+            case SevenZipNative.PropertyIds.kpidPath:
+                value.vt = 8; // VT_BSTR
+                value.pointerValue = Marshal.StringToBSTR(entry.ArchivePath);
+                break;
+            case SevenZipNative.PropertyIds.kpidIsDir:
+                value.vt = 11; // VT_BOOL
+                value.intValue = entry.IsDirectory ? -1 : 0;
+                break;
+            case SevenZipNative.PropertyIds.kpidSize:
+                value.vt = 21; // VT_UI8
+                value.ulongValue = (ulong)entry.Size;
+                break;
+            case SevenZipNative.PropertyIds.kpidAttrib:
+                value.vt = 19; // VT_UI4
+                value.uintValue = entry.Attributes;
+                break;
+            case SevenZipNative.PropertyIds.kpidMTime:
+                value.vt = 64; // VT_FILETIME
+                value.longValue = entry.LastWriteTimeUtc.ToFileTimeUtc();
+                break;
+        }
+        Marshal.StructureToPtr(value, valuePtr, false);
+        return 0;
+    }
+
+    public int GetStream(uint index, out ISequentialInStreamImpl? inStream)
+    {
+        inStream = null;
+        if (_ct.IsCancellationRequested) return SevenZipNative.E_ABORT;
+        if (index >= _entries.Count) return SevenZipNative.E_INVALIDARG;
+
+        var entry = _entries[(int)index];
+        _onFileStart?.Invoke(entry.ArchivePath);
+
+        if (entry.IsDirectory)
+            return 0;
+
+        var fs = new FileStream(entry.FullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 128 * 1024);
+        lock (_openedStreams) _openedStreams.Add(fs);
+        inStream = new FileInStream(fs);
+        return 0;
+    }
+
+    public int SetOperationResult(int operationResult) => 0;
+
+    public void Dispose()
+    {
+        lock (_openedStreams)
+        {
+            foreach (var fs in _openedStreams)
+            {
+                try { fs.Dispose(); } catch { /* 무시 */ }
+            }
+            _openedStreams.Clear();
+        }
+    }
+
+    public int CryptoGetTextPassword2(out int passwordIsDefined, out IntPtr bstrPassword)
+    {
+        if (_password == null)
+        {
+            passwordIsDefined = 0;
+            bstrPassword = IntPtr.Zero;
+            return 0;
+        }
+
+        bstrPassword = Marshal.StringToBSTR(_password);
+        passwordIsDefined = 1;
+        return 0;
     }
 }

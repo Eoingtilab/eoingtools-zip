@@ -252,11 +252,6 @@ public partial class MainWindow : Window
     // 공통
     // ------------------------------------------------------------------
 
-    private void OnPasswordChanged(object sender, RoutedEventArgs e)
-    {
-        Vm.Password = PasswordBox.Password;
-    }
-
     private void OnChangeDestinationClick(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog
@@ -274,6 +269,259 @@ public partial class MainWindow : Window
             Vm.CancelJob(jobId);
     }
 
+    private void OnClearArchiveClick(object sender, RoutedEventArgs e)
+    {
+        Vm.ClearCurrentArchive();
+    }
+
+    private async void OnTestArchiveClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var (ok, error) = await Vm.TestCurrentArchiveAsync(_cts.Token);
+            if (ok)
+            {
+                MessageBox.Show("압축파일 무결성 검사를 통과했습니다. 손상된 항목이 없습니다.",
+                    "어잉집", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                MessageBox.Show($"무결성 검사에 실패했습니다.\n\n{error}",
+                    "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Vm.StatusText = $"무결성 검사 실패: {ex.Message}";
+        }
+    }
+
+    private void OnClearSourcesClick(object sender, RoutedEventArgs e)
+    {
+        Vm.ClearNewArchiveSources();
+    }
+
+    private void OnResetDestinationClick(object sender, RoutedEventArgs e)
+    {
+        Vm.DestinationFolder = null;
+        Vm.StatusText = "저장 위치를 원본 폴더 기준으로 되돌렸습니다.";
+    }
+
+    private void OnOpenResultFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.CommandParameter is CompressionJob job)
+            Vm.OpenResultFolder(job);
+    }
+
+    private void OnCopyResultPathClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.CommandParameter is CompressionJob job)
+            Vm.CopyResultPath(job);
+    }
+
+    private async void OnRetryJobClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.CommandParameter is CompressionJob job)
+        {
+            try
+            {
+                Vm.RetryJob(job.Id);
+                await Vm.ExecuteJobAsync(job, _cts.Token);
+            }
+            catch (Exception ex)
+            {
+                Vm.StatusText = $"재시도 실패: {ex.Message}";
+            }
+        }
+    }
+
+    private void OnSplitLimitChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_vm == null) return;
+        if (sender is ComboBox combo && combo.SelectedItem is ComboBoxItem item &&
+            long.TryParse(item.Tag?.ToString(), out var mb))
+        {
+            Vm.SplitSizeLimit = mb * 1024L * 1024L;
+        }
+    }
+
+    private void OnAddFilesAndSwitchClick(object sender, RoutedEventArgs e)
+    {
+        Vm.Mode = ViewModels.WorkMode.CreateArchive;
+        ApplyModeAppearance();
+        OnAddFilesClick(sender, e);
+    }
+
+    private void OnAddFolderAndSwitchClick(object sender, RoutedEventArgs e)
+    {
+        Vm.Mode = ViewModels.WorkMode.CreateArchive;
+        ApplyModeAppearance();
+        OnAddFolderClick(sender, e);
+    }
+
+    private void OnClearCurrentClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm.IsOpenMode) Vm.ClearCurrentArchive();
+        else Vm.ClearNewArchiveSources();
+    }
+
+    private void OnExitClick(object sender, RoutedEventArgs e) => Close();
+
+    private async void OnExtractSmartClick(object sender, RoutedEventArgs e)
+    {
+        Vm.ExtractTarget = ViewModels.ExtractTarget.Smart;
+        await ExecuteExtractSafelyAsync();
+    }
+
+    private async void OnExtractHereClick(object sender, RoutedEventArgs e)
+    {
+        Vm.ExtractTarget = ViewModels.ExtractTarget.Here;
+        await ExecuteExtractSafelyAsync();
+    }
+
+    private async void OnExtractFolderNamedClick(object sender, RoutedEventArgs e)
+    {
+        Vm.ExtractTarget = ViewModels.ExtractTarget.FolderNamed;
+        await ExecuteExtractSafelyAsync();
+    }
+
+    private async void OnExtractOtherClick(object sender, RoutedEventArgs e)
+    {
+        OnChangeDestinationClick(sender, e);
+        if (!string.IsNullOrEmpty(Vm.DestinationFolder))
+        {
+            Vm.ExtractTarget = ViewModels.ExtractTarget.Other;
+            await ExecuteExtractSafelyAsync();
+        }
+    }
+
+    private async Task ExecuteExtractSafelyAsync()
+    {
+        try
+        {
+            await Vm.ExecuteOpenArchiveAsync(_cts.Token);
+        }
+        catch (Exception ex)
+        {
+            Vm.StatusText = $"압축 해제에 실패했습니다: {ex.Message}";
+        }
+    }
+
+    private void OnPromptPasswordClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Window
+        {
+            Title = "암호 설정 (이번 작업에만 사용)",
+            Width = 360,
+            Height = 185,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (System.Windows.Media.Brush)FindResource("NalaApps.Brush.AppBackground")
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "암호를 입력하세요 (비우면 암호 해제):",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        var pwBox = new PasswordBox { MinHeight = 32, Padding = new Thickness(8, 5, 8, 5) };
+        if (!string.IsNullOrEmpty(Vm.Password))
+            pwBox.Password = Vm.Password;
+        panel.Children.Add(pwBox);
+
+        var btnRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0)
+        };
+        var okBtn = new Button
+        {
+            Content = "확인",
+            MinWidth = 76,
+            MinHeight = 30,
+            IsDefault = true,
+            Style = (Style)FindResource("NalaApps.PrimaryButton"),
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        var cancelBtn = new Button
+        {
+            Content = "취소",
+            MinWidth = 76,
+            MinHeight = 30,
+            IsCancel = true,
+            Style = (Style)FindResource("NalaApps.SecondaryButton")
+        };
+        okBtn.Click += (_, _) => { dialog.DialogResult = true; dialog.Close(); };
+        btnRow.Children.Add(okBtn);
+        btnRow.Children.Add(cancelBtn);
+        panel.Children.Add(btnRow);
+
+        dialog.Content = panel;
+        pwBox.Focus();
+
+        if (dialog.ShowDialog() == true)
+        {
+            Vm.Password = string.IsNullOrEmpty(pwBox.Password) ? null : pwBox.Password;
+            Vm.StatusText = Vm.HasPassword ? "이번 작업에 암호가 설정되었습니다." : "암호가 해제되었습니다.";
+        }
+    }
+
+    private void OnSetFormatMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item && item.Tag is string tag)
+        {
+            Vm.NewArchiveFormat = tag == "SevenZip"
+                ? ViewModels.ArchiveFormat.SevenZip
+                : ViewModels.ArchiveFormat.Zip;
+            Vm.StatusText = $"압축 형식을 {(tag == "SevenZip" ? "7z" : "ZIP")}으로 설정했습니다.";
+        }
+    }
+
+    private void OnSetLevelMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item && item.Tag is string tag)
+        {
+            Vm.CompressionLevel = tag switch
+            {
+                "Fast" => Services.CompressionLevel.Fast,
+                "Maximum" => Services.CompressionLevel.Maximum,
+                _ => Services.CompressionLevel.Normal
+            };
+            Vm.StatusText = $"압축 속도를 '{item.Header}'로 설정했습니다.";
+        }
+    }
+
+    private void OnSetSplitMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item && long.TryParse(item.Tag?.ToString(), out var mb))
+        {
+            Vm.SplitSizeLimit = mb * 1024L * 1024L;
+            Vm.StatusText = mb == 0 ? "분할 압축을 사용하지 않습니다." : $"독립 ZIP {mb}MB 단위로 나눠 담습니다.";
+        }
+    }
+
+    private void OnOpenLatestFolderClick(object sender, RoutedEventArgs e) => Vm.OpenLatestResultFolder();
+
+    private void OnClearJobsClick(object sender, RoutedEventArgs e) => Vm.ClearCompletedJobs();
+
+    private void OnAboutClick(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(
+            $"어잉집 (EoingZip) v{Vm.CurrentVersionText}\n\n" +
+            "간편하고 빠르고 광고 없는 무료 압축 유틸리티\n" +
+            "엔진: 7-Zip 26.06 (네이티브 + COM 메모리 보안 경로)\n" +
+            "저장소: github.com/Eoingtilab/eoingtools-zip",
+            "어잉집 정보",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
     private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
     {
         try
@@ -286,6 +534,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnApplyUpdateClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Vm.ApplyPreparedUpdate())
+                Close();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"업데이트를 시작하지 못했습니다.\n\n{ex.Message}",
+                "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OnDrop(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
@@ -295,13 +557,20 @@ public partial class MainWindow : Window
 
         var archives = files.Where(IsArchiveFile).ToList();
 
-        if (Vm.IsOpenMode && archives.Count > 0)
+        if (archives.Count == 1 && files.Length == 1)
         {
+            Vm.Mode = ViewModels.WorkMode.OpenArchive;
+            ApplyModeAppearance();
             _ = OpenArchiveAsync(archives[0]);
         }
         else
         {
+            Vm.Mode = ViewModels.WorkMode.CreateArchive;
+            ApplyModeAppearance();
             Vm.AddNewArchiveSources(files);
+            var name = GetSourceName(files[0]);
+            if (!string.IsNullOrEmpty(name))
+                Vm.NewArchiveName = name;
         }
     }
 
