@@ -534,11 +534,33 @@ public partial class MainWindow : Window
     {
         try
         {
+            Vm.StatusText = "업데이트를 확인하는 중...";
             await Vm.CheckForUpdateAsync(_cts.Token);
+            Vm.StatusText = Vm.UpdateMessage;
+
+            if (Vm.HasPreparedUpdate)
+            {
+                var answer = MessageBox.Show(
+                    $"새 버전({Vm.LatestVersionText})이 준비되었습니다.\n지금 설치를 진행할까요?",
+                    "어잉집 업데이트",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (answer == MessageBoxResult.Yes && Vm.ApplyPreparedUpdate())
+                    Close();
+            }
+            else
+            {
+                var msg = Vm.UpdateMessage.Contains("404", StringComparison.OrdinalIgnoreCase)
+                    ? $"현재 최신 버전(v{Vm.CurrentVersionText})을 사용 중이거나, 아직 공개 릴리즈가 게시되지 않았습니다."
+                    : Vm.UpdateMessage;
+                MessageBox.Show(msg, "업데이트 확인", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
         catch (Exception ex)
         {
             Vm.UpdateMessage = $"업데이트 확인에 실패했습니다: {ex.Message}";
+            Vm.StatusText = Vm.UpdateMessage;
+            MessageBox.Show(Vm.UpdateMessage, "업데이트 확인", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
