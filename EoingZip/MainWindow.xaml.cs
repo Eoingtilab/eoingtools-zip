@@ -417,6 +417,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("NalaApps.FontFamily"),
             Background = (System.Windows.Media.Brush)FindResource("NalaApps.Brush.AppBackground")
         };
 
