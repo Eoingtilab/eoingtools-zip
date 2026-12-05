@@ -124,8 +124,16 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public string CurrentFolder
     {
         get => _currentFolder;
-        set { _currentFolder = value; OnPropertyChanged(); OnPropertyChanged(nameof(VisibleEntries)); }
+        set
+        {
+            _currentFolder = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(VisibleEntries));
+            OnPropertyChanged(nameof(CanNavigateUp));
+        }
     }
+
+    public bool CanNavigateUp => !string.IsNullOrEmpty(CurrentFolder);
 
     /// <summary>압축파일 내부 항목 검색어.</summary>
     private string _entryFilter = string.Empty;
@@ -500,6 +508,115 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public void RefreshVisibleEntries()
     {
         OnPropertyChanged(nameof(VisibleEntries));
+    }
+
+    public void NavigateUpFolder()
+    {
+        if (string.IsNullOrEmpty(CurrentFolder)) return;
+        var norm = CurrentFolder.Replace('\\', '/').Trim('/');
+        var idx = norm.LastIndexOf('/');
+        CurrentFolder = idx > 0 ? norm[..idx] : string.Empty;
+    }
+
+    public async Task AddToCurrentArchiveAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath) || paths.Count == 0) return;
+
+        IsBusy = true;
+        StatusText = "압축파일에 항목을 추가하는 중...";
+        try
+        {
+            await _archiveEngine.AddToArchiveAsync(CurrentArchivePath, paths, Password, CompressionLevel, ct);
+            var prevFolder = CurrentFolder;
+            await OpenArchiveAsync(CurrentArchivePath, ct);
+            CurrentFolder = prevFolder;
+            StatusText = $"{paths.Count}개 항목을 압축파일에 추가했습니다.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task DeleteFromCurrentArchiveAsync(IReadOnlyList<string> entryPaths, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath) || entryPaths.Count == 0) return;
+
+        IsBusy = true;
+        StatusText = "압축파일에서 선택한 항목을 삭제하는 중...";
+        try
+        {
+            await _archiveEngine.DeleteFromArchiveAsync(CurrentArchivePath, entryPaths, Password, ct);
+            var prevFolder = CurrentFolder;
+            await OpenArchiveAsync(CurrentArchivePath, ct);
+            CurrentFolder = prevFolder;
+            StatusText = $"{entryPaths.Count}개 항목을 삭제했습니다.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExtractSelectedEntriesAsync(IReadOnlyList<string> entryPaths, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath) || entryPaths.Count == 0) return;
+
+        var destination = ResolveExtractDestination();
+        IsBusy = true;
+        StatusText = $"선택한 {entryPaths.Count}개 항목을 푸는 중...";
+        try
+        {
+            await _archiveEngine.ExtractSelectionAsync(
+                CurrentArchivePath, destination, entryPaths, Password, false, ct,
+                new Progress<ExtractProgress>(p => StatusText = $"압축 해제 중: {p.CurrentFile}"));
+
+            var job = new CompressionJob
+            {
+                Name = $"{Path.GetFileName(CurrentArchivePath)} (선택 {entryPaths.Count}개)",
+                Type = JobType.Extract,
+                SourcePaths = new List<string> { CurrentArchivePath },
+                DestinationPath = destination,
+                OutputFolder = destination,
+                Status = JobStatus.Completed,
+                CompletedAt = DateTime.Now
+            };
+            _queueService.Enqueue(job);
+            SaveRecentJobs();
+            StatusText = $"선택한 {entryPaths.Count}개 항목 압축 해제 완료";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<string?> ExtractSingleForPreviewAsync(ArchiveItem item, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(CurrentArchivePath) || item.IsDirectory) return null;
+
+        var previewRoot = Path.Combine(Path.GetTempPath(), "EoingZipPreview", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(previewRoot);
+
+        IsBusy = true;
+        StatusText = $"열기 준비 중: {item.DisplayName}";
+        try
+        {
+            await _archiveEngine.ExtractSelectionAsync(
+                CurrentArchivePath, previewRoot, new[] { item.FullPath }, Password, true, ct, null);
+
+            var expected = Services.SevenZipLibrary.ResolveSafePath(previewRoot, item.FullPath);
+            if (expected != null && File.Exists(expected))
+            {
+                StatusText = $"열기 완료: {item.DisplayName}";
+                return expected;
+            }
+            return Directory.GetFiles(previewRoot, "*", SearchOption.AllDirectories).FirstOrDefault();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     public void ClearCurrentArchive()

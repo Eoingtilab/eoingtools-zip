@@ -606,6 +606,145 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnToolbarAddClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm.IsOpenMode && Vm.HasArchive)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Multiselect = true,
+                Title = "현재 압축파일에 추가할 파일을 선택하세요",
+                Filter = "모든 파일|*.*"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                try
+                {
+                    await Vm.AddToCurrentArchiveAsync(dlg.FileNames, _cts.Token);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"파일을 추가하지 못했습니다.\n\n{ex.Message}",
+                        "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            return;
+        }
+
+        OnAddFilesAndSwitchClick(sender, e);
+    }
+
+    private async void OnToolbarDeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (!Vm.IsOpenMode || !Vm.HasArchive) return;
+
+        var selected = ArchiveEntriesGrid.SelectedItems.OfType<ArchiveItem>().ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show("삭제할 파일이나 폴더를 먼저 선택하세요.", "어잉집", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            $"선택한 {selected.Count}개 항목을 압축파일에서 삭제할까요?",
+            "어잉집", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        try
+        {
+            await Vm.DeleteFromCurrentArchiveAsync(selected.Select(s => s.FullPath).ToList(), _cts.Token);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"항목을 삭제하지 못했습니다.\n\n{ex.Message}",
+                "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnNavigateUpClick(object sender, RoutedEventArgs e) => Vm.NavigateUpFolder();
+
+    private async void OnExtractSelectedClick(object sender, RoutedEventArgs e)
+    {
+        var selected = ArchiveEntriesGrid.SelectedItems.OfType<ArchiveItem>().ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show("풀어낼 항목을 먼저 선택하세요.", "어잉집", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        try
+        {
+            await Vm.ExtractSelectedEntriesAsync(selected.Select(s => s.FullPath).ToList(), _cts.Token);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"선택 항목 풀기에 실패했습니다.\n\n{ex.Message}",
+                "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void OnPreviewSelectedClick(object sender, RoutedEventArgs e)
+    {
+        if (ArchiveEntriesGrid.SelectedItem is ArchiveItem item)
+            await OpenOrNavigateItemAsync(item);
+    }
+
+    private async void OnArchiveGridDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ArchiveEntriesGrid.SelectedItem is ArchiveItem item)
+            await OpenOrNavigateItemAsync(item);
+    }
+
+    private void OnArchiveGridKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Delete)
+        {
+            e.Handled = true;
+            OnToolbarDeleteClick(sender, e);
+        }
+        else if (e.Key == System.Windows.Input.Key.Back && Vm.CanNavigateUp)
+        {
+            e.Handled = true;
+            Vm.NavigateUpFolder();
+        }
+    }
+
+    private async Task OpenOrNavigateItemAsync(ArchiveItem item)
+    {
+        if (item.IsDirectory)
+        {
+            Vm.CurrentFolder = item.FullPath.Replace('\\', '/').Trim('/');
+            return;
+        }
+
+        var ext = System.IO.Path.GetExtension(item.FullPath).ToLowerInvariant();
+        if (ext is ".exe" or ".msi" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".js" or ".scr" or ".com")
+        {
+            var warn = MessageBox.Show(
+                $"'{item.DisplayName}'은(는) 실행 또는 스크립트 파일입니다.\n신뢰할 수 있는 파일만 실행하세요. 계속 열까요?",
+                "보안 확인", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (warn != MessageBoxResult.Yes) return;
+        }
+
+        try
+        {
+            var tempFile = await Vm.ExtractSingleForPreviewAsync(item, _cts.Token);
+            if (!string.IsNullOrEmpty(tempFile) && System.IO.File.Exists(tempFile))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = tempFile,
+                    UseShellExecute = true
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"파일을 열지 못했습니다.\n\n{ex.Message}",
+                "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
@@ -666,7 +805,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDrop(object sender, DragEventArgs e)
+    private async void OnDrop(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
 
@@ -680,16 +819,37 @@ public partial class MainWindow : Window
             Vm.Mode = ViewModels.WorkMode.OpenArchive;
             ApplyModeAppearance();
             _ = OpenArchiveAsync(archives[0]);
+            return;
         }
-        else
+
+        if (Vm.IsOpenMode && Vm.HasArchive)
         {
-            Vm.Mode = ViewModels.WorkMode.CreateArchive;
-            ApplyModeAppearance();
-            Vm.AddNewArchiveSources(files);
-            var name = GetSourceName(files[0]);
-            if (!string.IsNullOrEmpty(name))
-                Vm.NewArchiveName = name;
+            var answer = MessageBox.Show(
+                $"현재 열려 있는 압축파일에 {files.Length}개 항목을 추가할까요?\n\n('예': 현재 압축파일에 추가 / '아니오': 새 압축파일 만들기)",
+                "어잉집", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+
+            if (answer == MessageBoxResult.Cancel) return;
+            if (answer == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    await Vm.AddToCurrentArchiveAsync(files, _cts.Token);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"항목을 추가하지 못했습니다.\n\n{ex.Message}",
+                        "어잉집", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                return;
+            }
         }
+
+        Vm.Mode = ViewModels.WorkMode.CreateArchive;
+        ApplyModeAppearance();
+        Vm.AddNewArchiveSources(files);
+        var name = GetSourceName(files[0]);
+        if (!string.IsNullOrEmpty(name))
+            Vm.NewArchiveName = name;
     }
 
     protected override void OnClosed(EventArgs e)

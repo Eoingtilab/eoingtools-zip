@@ -29,7 +29,16 @@ internal static class NativeMethods
 internal static class SevenZipClsid
 {
     internal static readonly Guid ZipHandler = new("23170F69-40C1-278A-1000-000110010000");
+    internal static readonly Guid BZip2Handler = new("23170F69-40C1-278A-1000-000110020000");
+    internal static readonly Guid RarHandler = new("23170F69-40C1-278A-1000-000110030000");
     internal static readonly Guid SevenZipHandler = new("23170F69-40C1-278A-1000-000110070000");
+    internal static readonly Guid CabHandler = new("23170F69-40C1-278A-1000-000110080000");
+    internal static readonly Guid XzHandler = new("23170F69-40C1-278A-1000-0001100C0000");
+    internal static readonly Guid ZstdHandler = new("23170F69-40C1-278A-1000-0001100E0000");
+    internal static readonly Guid Rar5Handler = new("23170F69-40C1-278A-1000-000110CC0000");
+    internal static readonly Guid IsoHandler = new("23170F69-40C1-278A-1000-000110E70000");
+    internal static readonly Guid TarHandler = new("23170F69-40C1-278A-1000-000110EE0000");
+    internal static readonly Guid GZipHandler = new("23170F69-40C1-278A-1000-000110EF0000");
 }
 
 /// <summary>COM IUnknown GUID.</summary>

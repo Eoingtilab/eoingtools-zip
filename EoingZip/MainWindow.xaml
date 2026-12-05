@@ -97,10 +97,13 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="📂 열기" Style="{StaticResource ToolbarActionButton}" Click="OnOpenArchiveClick" ToolTip="압축파일 열기" />
-                    <Button Content="📤 풀기" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnExtractClick" ToolTip="현재 설정된 위치로 압축 풀기" />
-                    <Button Content="📦 새 압축" Style="{StaticResource ToolbarActionButton}" Click="OnCreateModeClick" ToolTip="새 압축파일 만들기 모드로 전환" />
-                    <Button Content="➕ 파일" Style="{StaticResource ToolbarActionButton}" Click="OnAddFilesAndSwitchClick" ToolTip="압축할 파일 추가" />
+                    <Button Content="📤 풀기" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnExtractClick" ToolTip="전체 압축 풀기" />
+                    <Button Content="📦 새 압축" Style="{StaticResource ToolbarActionButton}" Click="OnCreateModeClick" ToolTip="새 압축파일 만들기" />
+                    <Border Width="1" Height="20" Background="{StaticResource NalaApps.Brush.Border}" Margin="4,0,8,0" />
+                    <Button Content="➕ 추가" Style="{StaticResource ToolbarActionButton}" Click="OnToolbarAddClick" ToolTip="열린 압축파일에 파일 추가 (또는 새 압축에 추가)" />
                     <Button Content="📁 폴더" Style="{StaticResource ToolbarActionButton}" Click="OnAddFolderAndSwitchClick" ToolTip="압축할 폴더 추가" />
+                    <Button Content="🗑 삭제" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnToolbarDeleteClick" ToolTip="선택한 항목을 압축파일에서 삭제 (Del)" />
+                    <Button Content="⬆ 상위" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding CanNavigateUp}" Click="OnNavigateUpClick" ToolTip="상위 폴더로 이동 (Backspace)" />
                     <Border Width="1" Height="20" Background="{StaticResource NalaApps.Brush.Border}" Margin="4,0,8,0" />
                     <Button Content="✔ 검사" Style="{StaticResource ToolbarActionButton}" IsEnabled="{Binding HasArchive}" Click="OnTestArchiveClick" ToolTip="압축파일 무결성 검사" />
                     <Button Content="🔑 암호" Style="{StaticResource ToolbarActionButton}" Click="OnPromptPasswordClick" ToolTip="이번 작업에만 사용할 암호 설정" />
@@ -211,12 +214,23 @@
 
                         <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" />
 
-                        <DataGrid Grid.Column="2" ItemsSource="{Binding VisibleEntries}"
+                        <DataGrid x:Name="ArchiveEntriesGrid" Grid.Column="2" ItemsSource="{Binding VisibleEntries}"
                                   AutoGenerateColumns="False" IsReadOnly="True"
                                   HeadersVisibility="Column" GridLinesVisibility="None"
                                   Background="{StaticResource NalaApps.Brush.Surface}"
                                   BorderThickness="0" RowHeight="24" FontSize="12"
-                                  SelectionMode="Extended">
+                                  SelectionMode="Extended"
+                                  MouseDoubleClick="OnArchiveGridDoubleClick"
+                                  KeyDown="OnArchiveGridKeyDown">
+                            <DataGrid.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="열기 / 미리보기" Click="OnPreviewSelectedClick" />
+                                    <MenuItem Header="선택 항목만 풀기" Click="OnExtractSelectedClick" />
+                                    <Separator />
+                                    <MenuItem Header="파일 추가..." Click="OnToolbarAddClick" />
+                                    <MenuItem Header="선택 항목 삭제 (Del)" Click="OnToolbarDeleteClick" />
+                                </ContextMenu>
+                            </DataGrid.ContextMenu>
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="이름" Width="*">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -393,7 +407,9 @@
                 Padding="14,6">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ArchiveSummaryText}" Style="{StaticResource NalaApps.CaptionText}" FontWeight="SemiBold" Margin="12,0,0,0" />
+                    <ProgressBar Width="90" Height="6" IsIndeterminate="True" Margin="0,0,10,0"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibility}}" />
+                    <TextBlock Text="{Binding ArchiveSummaryText}" Style="{StaticResource NalaApps.CaptionText}" FontWeight="SemiBold" Margin="4,0,0,0" />
                     <TextBlock Text="·" Style="{StaticResource NalaApps.CaptionText}" Margin="6,0"
                                Visibility="{Binding HasArchive, Converter={StaticResource BooleanToVisibility}}" />
                     <TextBlock Text="{Binding PasswordStatusText}" Style="{StaticResource NalaApps.CaptionText}" />

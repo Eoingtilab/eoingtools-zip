@@ -107,25 +107,64 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
                 }
             }
 
-            // 2) 7z.dll COM 경로. 암호 필요 아카이브와 그 밖의 컨테이너를 처리한다.
+            // 2) 7z.dll COM 경로. 11개 주요 포맷 및 암호 필요 아카이브를 처리한다.
             if (_comLibrary is { IsAvailable: true })
             {
-                var entries = _comLibrary.ListEntries(archivePath, ct);
-                return entries.Select(entry => new ArchiveItem
+                try
                 {
-                    Name = entry.Path,
-                    FullPath = entry.Path,
-                    UncompressedSize = entry.Size,
-                    CompressedSize = entry.PackedSize,
-                    ModifiedTime = entry.ModifiedTime,
-                    IsDirectory = entry.IsDirectory,
-                    IsEncrypted = entry.IsEncrypted,
-                    NameNeedsReview = false
-                }).ToList();
+                    var entries = _comLibrary.ListEntries(archivePath, ct, password);
+                    return entries.Select(entry => new ArchiveItem
+                    {
+                        Name = entry.Path,
+                        FullPath = entry.Path,
+                        UncompressedSize = entry.Size,
+                        CompressedSize = entry.PackedSize,
+                        ModifiedTime = entry.ModifiedTime,
+                        IsDirectory = entry.IsDirectory,
+                        IsEncrypted = entry.IsEncrypted,
+                        NameNeedsReview = false
+                    }).ToList();
+                }
+                catch when (string.IsNullOrEmpty(password) && File.Exists(_sevenZipExePath))
+                {
+                    // COM이 열지 못하는 특수 컨테이너는 7z.exe CLI 목록으로 폴백한다.
+                }
+            }
+
+            // 3) 7z.exe CLI 폴백 (비암호 목록 조회: 모든 포맷 지원)
+            if (string.IsNullOrEmpty(password))
+            {
+                return ListViaCli(archivePath, ct);
             }
 
             throw new InvalidOperationException("사용 가능한 압축 엔진이 없습니다.");
         }, ct);
+    }
+
+    private List<ArchiveItem> ListViaCli(string archivePath, CancellationToken ct)
+    {
+        var output = RunCliCapture(new List<string> { "l", "-slt", "-sccUTF-8", archivePath }, ct);
+        var items = new List<ArchiveItem>();
+
+        foreach (var fields in SevenZipOutputParser.ParseEntries(output))
+        {
+            if (!fields.TryGetValue("Path", out var path) || string.IsNullOrEmpty(path))
+                continue;
+
+            items.Add(new ArchiveItem
+            {
+                Name = path,
+                FullPath = path,
+                UncompressedSize = SevenZipOutputParser.ParseSize(fields, "Size"),
+                CompressedSize = SevenZipOutputParser.ParseSize(fields, "Packed Size"),
+                ModifiedTime = SevenZipOutputParser.ParseModified(fields),
+                IsDirectory = SevenZipOutputParser.IsDirectory(fields),
+                IsEncrypted = SevenZipOutputParser.IsEncrypted(fields),
+                NameNeedsReview = false
+            });
+        }
+
+        return items;
     }
 
     /// <summary>
@@ -151,6 +190,14 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
     public Task ExtractAsync(string archivePath, string destinationFolder, string? password,
         bool overwrite, CancellationToken ct, IProgress<ExtractProgress>? progress = null)
     {
+        return ExtractSelectionAsync(archivePath, destinationFolder, null, password, overwrite, ct, progress);
+    }
+
+    /// <summary>지정한 항목만(또는 null이면 전체) 압축을 풉니다.</summary>
+    public Task ExtractSelectionAsync(string archivePath, string destinationFolder,
+        IReadOnlyCollection<string>? selectedPaths, string? password,
+        bool overwrite, CancellationToken ct, IProgress<ExtractProgress>? progress = null)
+    {
         return Task.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
@@ -158,30 +205,101 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
             var destination = Path.GetFullPath(destinationFolder);
             Directory.CreateDirectory(destination);
 
-            // 1) 네이티브 어댑터 (7z 컨테이너)
-            if (NativeEngine.IsAvailable && string.IsNullOrEmpty(password) && IsSevenZipContainer(archivePath))
+            var hasSelection = selectedPaths != null && selectedPaths.Count > 0;
+
+            // 1) 네이티브 어댑터 (7z 전체 해제 전용)
+            if (!hasSelection && NativeEngine.IsAvailable && string.IsNullOrEmpty(password) && IsSevenZipContainer(archivePath))
             {
-                if (NativeEngine.ExtractAll(archivePath, destination, out var nativeError))
+                if (NativeEngine.ExtractAll(archivePath, destination, out _))
                 {
                     ReportProgress(progress, directory: destination);
                     return;
                 }
-
-                throw new InvalidOperationException(nativeError);
             }
 
-            // 2) 7z.dll COM 경로 (암호 필요 및 zip 등 기타 컨테이너)
+            // 2) 7z.dll COM 경로 (암호 필요, 선택 항목 해제, 주요 포맷)
             if (_comLibrary is { IsAvailable: true })
             {
+                IReadOnlyCollection<uint>? indices = null;
+                if (hasSelection)
+                {
+                    var allEntries = _comLibrary.ListEntries(archivePath, ct, password);
+                    var selectedSet = new HashSet<string>(
+                        selectedPaths!.Select(p => p.Replace('\\', '/').Trim('/')),
+                        StringComparer.OrdinalIgnoreCase);
+
+                    var matched = new List<uint>();
+                    foreach (var entry in allEntries)
+                    {
+                        var norm = entry.Path.Replace('\\', '/').Trim('/');
+                        if (selectedSet.Contains(norm) ||
+                            selectedSet.Any(sel => norm.StartsWith(sel + "/", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            matched.Add(entry.Index);
+                        }
+                    }
+
+                    if (matched.Count == 0)
+                        throw new InvalidOperationException("선택한 항목을 압축파일 안에서 찾을 수 없습니다.");
+
+                    indices = matched;
+                }
+
                 var outcome = _comLibrary.Extract(
-                    archivePath, destination, password, null,
+                    archivePath, destination, password, indices,
                     overwrite ? CollisionPolicy.Overwrite : CollisionPolicy.Skip,
                     p => progress?.Report(new ExtractProgress { CurrentFile = p }),
                     b => progress?.Report(new ExtractProgress { ProcessedBytes = b }),
                     ct, out var error);
 
-                if (outcome.OperationResult != 0 && !string.IsNullOrEmpty(error))
-                    throw new InvalidOperationException(error);
+                if (outcome.OperationResult == 0)
+                {
+                    ReportProgress(progress, directory: destination);
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(password))
+                    throw new InvalidOperationException(string.IsNullOrEmpty(error) ? "압축 해제에 실패했습니다." : error);
+            }
+
+            // 3) 비암호 특수 포맷 폴백 (7z.exe x -sccUTF-8)
+            if (string.IsNullOrEmpty(password))
+            {
+                // 사전 경로 탈출 검사
+                var listed = ListViaCli(archivePath, ct);
+                foreach (var item in listed)
+                {
+                    if (SevenZipLibrary.ResolveSafePath(destination, item.FullPath) == null)
+                        throw new ArchiveSafetyException($"위험한 경로가 포함되어 있어 작업을 중단합니다: {item.FullPath}");
+                }
+
+                var args = new List<string>
+                {
+                    "x",
+                    "-sccUTF-8",
+                    overwrite ? "-aoa" : "-aos",
+                    $"-o{destination}",
+                    archivePath
+                };
+
+                if (hasSelection)
+                {
+                    var listFile = Path.Combine(Path.GetTempPath(), $"eoing-sel-{Guid.NewGuid():N}.txt");
+                    try
+                    {
+                        File.WriteAllLines(listFile, selectedPaths!, new UTF8Encoding(false));
+                        args.Add($"@{listFile}");
+                        RunCli(args, ct, line => progress?.Report(new ExtractProgress { CurrentFile = line }));
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(listFile)) File.Delete(listFile); } catch { /* 무시 */ }
+                    }
+                }
+                else
+                {
+                    RunCli(args, ct, line => progress?.Report(new ExtractProgress { CurrentFile = line }));
+                }
 
                 ReportProgress(progress, directory: destination);
                 return;
@@ -358,6 +476,169 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
         return zipPath;
     }
 
+    /// <summary>기존 ZIP/7z 아카이브에 파일이나 폴더를 추가합니다. (임시 사본에서 작업 후 원자적 교체)</summary>
+    public Task AddToArchiveAsync(string archivePath, IReadOnlyList<string> sourcePaths, string? password,
+        CompressionLevel level, CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            EnsureWritableArchiveFormat(archivePath);
+
+            if (sourcePaths.Count == 0) return;
+
+            var tempArchive = archivePath + ".eoingtmp";
+            try
+            {
+                if (File.Exists(tempArchive)) File.Delete(tempArchive);
+
+                if (string.IsNullOrEmpty(password))
+                {
+                    File.Copy(archivePath, tempArchive, overwrite: true);
+                    var args = new List<string> { "a", "-sccUTF-8", "-mmt=on" };
+                    args.Add(level switch
+                    {
+                        CompressionLevel.Fast => "-mx1",
+                        CompressionLevel.Maximum => "-mx9",
+                        _ => "-mx5"
+                    });
+                    args.Add(tempArchive);
+                    foreach (var s in sourcePaths)
+                        args.Add(s);
+
+                    RunCli(args, ct, null);
+                }
+                else
+                {
+                    RebuildEncryptedArchive(archivePath, tempArchive, password, level, sourcePaths, null, ct);
+                }
+
+                File.Move(tempArchive, archivePath, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tempArchive)) File.Delete(tempArchive); } catch { /* 무시 */ }
+                throw;
+            }
+        }, ct);
+    }
+
+    /// <summary>기존 ZIP/7z 아카이브에서 지정한 항목들을 삭제합니다. (임시 사본에서 작업 후 원자적 교체)</summary>
+    public Task DeleteFromArchiveAsync(string archivePath, IReadOnlyList<string> entryPaths, string? password,
+        CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            EnsureWritableArchiveFormat(archivePath);
+
+            if (entryPaths.Count == 0) return;
+
+            var tempArchive = archivePath + ".eoingtmp";
+            var listFile = Path.Combine(Path.GetTempPath(), $"eoing-del-{Guid.NewGuid():N}.txt");
+            try
+            {
+                if (File.Exists(tempArchive)) File.Delete(tempArchive);
+
+                if (string.IsNullOrEmpty(password))
+                {
+                    File.Copy(archivePath, tempArchive, overwrite: true);
+                    var normalized = entryPaths
+                        .Select(p => p.Replace('\\', '/').Trim('/'))
+                        .Where(p => !string.IsNullOrEmpty(p))
+                        .ToList();
+
+                    File.WriteAllLines(listFile, normalized, new UTF8Encoding(false));
+                    var args = new List<string> { "d", "-sccUTF-8", tempArchive, $"@{listFile}" };
+                    RunCli(args, ct, null);
+                }
+                else
+                {
+                    RebuildEncryptedArchive(archivePath, tempArchive, password, CompressionLevel.Normal, null, entryPaths, ct);
+                }
+
+                File.Move(tempArchive, archivePath, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tempArchive)) File.Delete(tempArchive); } catch { /* 무시 */ }
+                throw;
+            }
+            finally
+            {
+                try { if (File.Exists(listFile)) File.Delete(listFile); } catch { /* 무시 */ }
+            }
+        }, ct);
+    }
+
+    private void RebuildEncryptedArchive(
+        string sourceArchive,
+        string targetArchive,
+        string password,
+        CompressionLevel level,
+        IReadOnlyList<string>? addPaths,
+        IReadOnlyList<string>? deleteEntryPaths,
+        CancellationToken ct)
+    {
+        if (_comLibrary is not { IsAvailable: true })
+            throw new InvalidOperationException("암호 아카이브를 수정할 7z.dll 엔진을 찾을 수 없습니다.");
+
+        var workDir = Path.Combine(Path.GetTempPath(), $"eoing-rebuild-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            var outcome = _comLibrary.Extract(
+                sourceArchive, workDir, password, null, CollisionPolicy.Overwrite,
+                null, null, ct, out var error);
+            if (outcome.OperationResult != 0)
+                throw new InvalidOperationException(string.IsNullOrEmpty(error) ? "암호 아카이브를 풀지 못했습니다." : error);
+
+            if (deleteEntryPaths != null)
+            {
+                foreach (var entry in deleteEntryPaths)
+                {
+                    var safe = SevenZipLibrary.ResolveSafePath(workDir, entry);
+                    if (safe == null) continue;
+                    if (File.Exists(safe)) File.Delete(safe);
+                    else if (Directory.Exists(safe)) Directory.Delete(safe, recursive: true);
+                }
+            }
+
+            var topItems = Directory.GetFileSystemEntries(workDir).ToList();
+            if (addPaths != null)
+            {
+                foreach (var p in addPaths)
+                {
+                    if (File.Exists(p) || Directory.Exists(p))
+                        topItems.Add(p);
+                }
+            }
+
+            if (topItems.Count == 0)
+                throw new InvalidOperationException("압축파일에 남길 항목이 없습니다.");
+
+            _comLibrary.CreateArchive(topItems, targetArchive, password, level, null, null, ct);
+        }
+        finally
+        {
+            try { if (Directory.Exists(workDir)) Directory.Delete(workDir, recursive: true); } catch { /* 무시 */ }
+        }
+    }
+
+    private static void EnsureWritableArchiveFormat(string archivePath)
+    {
+        var ext = Path.GetExtension(archivePath).ToLowerInvariant();
+        if (ext is not ".zip" and not ".7z")
+            throw new InvalidOperationException($"'{ext}' 형식은 수정(추가/삭제)을 지원하지 않습니다. ZIP 또는 7z 형식만 수정할 수 있습니다.");
+    }
+
+    private string RunCliCapture(List<string> arguments, CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        RunCli(arguments, ct, line => sb.AppendLine(line));
+        return sb.ToString();
+    }
+
     private void RunCli(List<string> arguments, CancellationToken ct, Action<string>? onLine)
     {
         var psi = new ProcessStartInfo
@@ -380,19 +661,19 @@ public class ArchiveEngine : IArchiveEngine, IDisposable
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("압축 엔진을 시작할 수 없습니다.");
 
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
+        var stdoutBuilder = new StringBuilder();
 
-        while (!process.StandardOutput.EndOfStream)
+        string? line;
+        while ((line = process.StandardOutput.ReadLine()) != null)
         {
             ct.ThrowIfCancellationRequested();
-            var line = process.StandardOutput.ReadLine();
-            if (line != null)
-                onLine?.Invoke(line);
+            stdoutBuilder.AppendLine(line);
+            onLine?.Invoke(line);
         }
 
         process.WaitForExit();
-        var stdout = stdoutTask.Result;
+        var stdout = stdoutBuilder.ToString();
         var stderr = stderrTask.Result;
 
         if (process.ExitCode != 0)

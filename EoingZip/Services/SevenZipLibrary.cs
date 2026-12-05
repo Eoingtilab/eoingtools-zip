@@ -61,14 +61,15 @@ internal sealed class SevenZipLibrary
     internal delegate ISequentialOutStream? ItemHandler(uint index, ArchiveEntry entry);
 
     /// <summary>
-    /// 암호 없이 목록을 읽습니다. (암호가 걸려도 ZIP 헤더는 비암호화라 항목 목록은 읽힌다)
+    /// 목록을 읽습니다. (암호가 걸린 헤더 암호화 아카이브는 password를 전달합니다)
     /// </summary>
-    public List<ArchiveEntry> ListEntries(string archivePath, CancellationToken ct)
+    public List<ArchiveEntry> ListEntries(string archivePath, CancellationToken ct, string? password = null)
     {
         var result = new List<ArchiveEntry>();
-        var archive = OpenArchive(archivePath, null, out var openError);
+        var archive = OpenArchive(archivePath, password, out var openError, out var backingStream);
         if (archive == null)
         {
+            backingStream?.Dispose();
             if (!string.IsNullOrEmpty(openError))
                 throw new InvalidOperationException(openError);
             return result;
@@ -86,6 +87,7 @@ internal sealed class SevenZipLibrary
         finally
         {
             try { archive.Close(); } catch { /* 무시 */ }
+            backingStream?.Dispose();
         }
         return result;
     }
@@ -258,9 +260,10 @@ internal sealed class SevenZipLibrary
             return;
         }
 
-        var archive = OpenArchive(archivePath, password, out var openError);
+        var archive = OpenArchive(archivePath, password, out var openError, out var backingStream);
         if (archive == null)
         {
+            backingStream?.Dispose();
             operationResult = SevenZipNative.E_FAIL;
             error = openError;
             return;
@@ -313,22 +316,48 @@ internal sealed class SevenZipLibrary
         finally
         {
             try { archive.Close(); } catch { /* 무시 */ }
+            backingStream?.Dispose();
         }
     }
 
-    private IInArchive? OpenArchive(string archivePath, string? password, out string error)
+    private IInArchive? OpenArchive(string archivePath, string? password, out string error, out FileStream? backingStream)
     {
         error = string.Empty;
+        backingStream = null;
         var iid = typeof(IInArchive).GUID;
 
-        var isSevenZip = string.Equals(
-            Path.GetExtension(archivePath), ".7z", StringComparison.OrdinalIgnoreCase);
+        var ext = Path.GetExtension(archivePath).ToLowerInvariant();
+        var primary = ext switch
+        {
+            ".7z" => SevenZipClsid.SevenZipHandler,
+            ".rar" => SevenZipClsid.Rar5Handler,
+            ".tar" => SevenZipClsid.TarHandler,
+            ".gz" or ".tgz" => SevenZipClsid.GZipHandler,
+            ".bz2" or ".tbz2" => SevenZipClsid.BZip2Handler,
+            ".xz" or ".txz" => SevenZipClsid.XzHandler,
+            ".zst" => SevenZipClsid.ZstdHandler,
+            ".cab" => SevenZipClsid.CabHandler,
+            ".iso" => SevenZipClsid.IsoHandler,
+            _ => SevenZipClsid.ZipHandler
+        };
 
-        var candidates = isSevenZip
-            ? new[] { SevenZipClsid.SevenZipHandler, SevenZipClsid.ZipHandler }
-            : new[] { SevenZipClsid.ZipHandler, SevenZipClsid.SevenZipHandler };
+        var all = new[]
+        {
+            primary,
+            SevenZipClsid.ZipHandler,
+            SevenZipClsid.SevenZipHandler,
+            SevenZipClsid.Rar5Handler,
+            SevenZipClsid.RarHandler,
+            SevenZipClsid.TarHandler,
+            SevenZipClsid.GZipHandler,
+            SevenZipClsid.BZip2Handler,
+            SevenZipClsid.XzHandler,
+            SevenZipClsid.ZstdHandler,
+            SevenZipClsid.CabHandler,
+            SevenZipClsid.IsoHandler
+        }.Distinct();
 
-        foreach (var candidate in candidates)
+        foreach (var candidate in all)
         {
             var clsid = candidate;
             var hr = NativeMethods.CreateObject(ref clsid, ref iid, out var archiveObject);
@@ -339,9 +368,11 @@ internal sealed class SevenZipLibrary
             }
 
             var archive = (IInArchive)archiveObject;
+            FileStream? fs = null;
             try
             {
-                var stream = new FileInStream(File.OpenRead(archivePath));
+                fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                var stream = new FileInStream(fs);
                 var openCallback = new OpenCallback(password);
 
                 var hrOpen = archive.Open(stream, IntPtr.Zero, openCallback);
@@ -349,15 +380,20 @@ internal sealed class SevenZipLibrary
                 GC.KeepAlive(stream);
 
                 if (hrOpen == 0)
+                {
+                    backingStream = fs;
                     return archive;
+                }
 
                 error = $"이 파일은 압축파일로 열 수 없습니다. (HRESULT=0x{hrOpen:X8})";
                 try { archive.Close(); } catch { /* 무시 */ }
+                fs.Dispose();
             }
             catch (Exception ex)
             {
                 error = ex.Message;
                 try { archive.Close(); } catch { /* 무시 */ }
+                fs?.Dispose();
             }
         }
 
